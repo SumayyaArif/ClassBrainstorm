@@ -1956,7 +1956,7 @@ export default function App() {
     const schedIdx = workbook.SheetNames.indexOf(SCHED_NAME);
     if (schedIdx > 0) { workbook.SheetNames.splice(schedIdx, 1); workbook.SheetNames.unshift(SCHED_NAME); }
 
-    const filename = `ClassBrainstorm_FullReport_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    const filename = `ThinkTogether_FullReport_${new Date().toISOString().slice(0, 10)}.xlsx`;
     XLSX.writeFile(workbook, filename);
     showPopup('⬇️ Full Export Complete', `Downloaded "${filename}" with ${workbook.SheetNames.length} sheets.`, 'info');
   };
@@ -2030,7 +2030,7 @@ export default function App() {
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <button onClick={() => setShowSidebar(true)} className="lg:hidden p-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-700 transition flex-shrink-0" title="Menu"><Menu className="w-5 h-5" /></button>
           <div>
-            <h1 className="font-extrabold text-base sm:text-lg leading-tight tracking-tight">Class<span className="text-orange-500">Brainstorm</span></h1>
+            <h1 className="font-extrabold text-base sm:text-lg leading-tight tracking-tight">Think<span className="text-orange-500">Together</span></h1>
             <p className="hidden sm:block text-xs text-slate-400">Share ideas together</p>
           </div>
         </div>
@@ -2096,7 +2096,7 @@ export default function App() {
         <main className="flex-1 p-3 sm:p-6 max-w-7xl w-full mx-auto grid grid-cols-12 gap-4 sm:gap-6">
           <aside className={`fixed inset-y-0 left-0 z-[60] w-[88%] max-w-sm overflow-y-auto overscroll-contain bg-slate-100 p-3 shadow-2xl transition-transform duration-300 ease-out ${showSidebar ? 'translate-x-0' : '-translate-x-full'} lg:static lg:z-auto lg:w-auto lg:max-w-none lg:translate-x-0 lg:overflow-visible lg:bg-transparent lg:p-0 lg:shadow-none lg:col-span-4 col-span-12 min-w-0 flex flex-col gap-4 sm:gap-5`}>
             <div className="lg:hidden flex items-center justify-between pb-2 border-b border-slate-300">
-              <span className="font-extrabold text-sm text-slate-800">Class<span className="text-orange-500">Brainstorm</span> <span className="text-slate-400 font-semibold text-xs">• Menu</span></span>
+              <span className="font-extrabold text-sm text-slate-800">Think<span className="text-orange-500">Together</span> <span className="text-slate-400 font-semibold text-xs">• Menu</span></span>
               <button onClick={() => setShowSidebar(false)} className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-red-600" title="Close"><X className="w-4 h-4" /></button>
             </div>
             {/* Top Thinkers */}
@@ -2439,7 +2439,7 @@ export default function App() {
         <main className="flex-1 p-3 sm:p-6 max-w-7xl w-full mx-auto grid grid-cols-12 gap-4 sm:gap-6">
           <aside className={`fixed inset-y-0 left-0 z-[60] w-[88%] max-w-sm overflow-y-auto overscroll-contain bg-slate-100 p-3 shadow-2xl transition-transform duration-300 ease-out ${showSidebar ? 'translate-x-0' : '-translate-x-full'} lg:static lg:z-auto lg:w-auto lg:max-w-none lg:translate-x-0 lg:overflow-visible lg:bg-transparent lg:p-0 lg:shadow-none lg:col-span-4 col-span-12 min-w-0 flex flex-col gap-4 sm:gap-5`}>
             <div className="lg:hidden flex items-center justify-between pb-2 border-b border-slate-300">
-              <span className="font-extrabold text-sm text-slate-800">Class<span className="text-orange-500">Brainstorm</span> <span className="text-slate-400 font-semibold text-xs">• Menu</span></span>
+              <span className="font-extrabold text-sm text-slate-800">Think<span className="text-orange-500">Together</span> <span className="text-slate-400 font-semibold text-xs">• Menu</span></span>
               <button onClick={() => setShowSidebar(false)} className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-red-600" title="Close"><X className="w-4 h-4" /></button>
             </div>
             <div className="bg-slate-900 text-white p-4 sm:p-5 rounded-2xl shadow-md">

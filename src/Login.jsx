@@ -193,7 +193,7 @@ export default function Login({ onLogin }) {
                         <Lightbulb className="w-5 h-5 fill-white/20" />
                     </div>
                     <span className="text-xl font-extrabold tracking-tight text-slate-900">
-                        Class<span className="text-orange-600">Brainstorm</span>
+                        Think<span className="text-orange-600">Together</span>
                     </span>
                 </div>
                 <a href="#help" onClick={(e) => { e.preventDefault(); showToast("Support team notified!"); }} className="text-xs font-semibold text-slate-500 hover:text-orange-600 transition-colors flex items-center gap-1">
