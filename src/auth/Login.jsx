@@ -10,14 +10,12 @@ import {
     AlertCircle,
     Loader2
 } from 'lucide-react';
-
-// 🔥 Firebase Imports
-import { auth, db } from './firebase';
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
-import { setItem } from './services/db';
+import { auth, db } from '../firebase/firebase';
+import { setItem } from '../firebase/db';
 
-// 🆕 Sirf ek hi teacher allowed hai
+// Sirf ek hi teacher allowed hai
 const TEACHER_EMAIL = 't.teacher@gmail.com';
 
 const CARD_THEMES = [
@@ -34,7 +32,7 @@ const INITIAL_NOTES = [
     { id: 4, text: "Ask the canteen vendor first 🤝", author: "Peer Idea", votes: 11, rotation: "-rotate-2", themeIdx: 3 }
 ];
 
-/* ✅ Email validation helpers */
+/* Email validation helpers */
 const GENERAL_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const STUDENT_EMAIL_REGEX = /^s\.[a-zA-Z0-9][a-zA-Z0-9._%+-]*@gmail\.com$/;
 
@@ -73,7 +71,7 @@ export default function Login({ onLogin }) {
         showToast("Idea posted to board!");
     };
 
-    /* ✅ Validate email — sirf ek teacher allowed + student Gmail pattern */
+    /* Validate email — sirf ek teacher allowed + student Gmail pattern */
     const validateEmail = (rawEmail) => {
         const email = rawEmail.trim().toLowerCase();
 
@@ -96,18 +94,18 @@ export default function Login({ onLogin }) {
             return { ok: false, msg: "Incorrect email!\n Check your email." };
         }
 
-        // 🆕 TEACHER: sirf ek hi teacher account allowed
+        // TEACHER: sirf ek hi teacher account allowed
         if (localPart.startsWith('t.')) {
             if (email !== TEACHER_EMAIL) {
                 return {
                     ok: false,
-                    msg: `Incorrect email!\n Check your email.`
+                    msg: "Incorrect email!\n Check your email."
                 };
             }
             return { ok: true, email, role: 'teacher' };
         }
 
-        // 🆕 STUDENT: strict pattern s.<something>@gmail.com
+        // STUDENT: strict pattern s.<something>@gmail.com
         if (!STUDENT_EMAIL_REGEX.test(email)) {
             return {
                 ok: false,
@@ -118,7 +116,7 @@ export default function Login({ onLogin }) {
         return { ok: true, email, role: 'student' };
     };
 
-    // 🔥 FIREBASE AUTH LOGIC
+    // FIREBASE AUTH LOGIC
     const handleSubmit = async (e) => {
         e.preventDefault();
 
@@ -150,7 +148,6 @@ export default function Login({ onLogin }) {
 
                 showToast("Account created successfully! 🎉");
                 onLogin({ uid: userCred.user.uid, email: cleanEmail, name: finalName, role });
-
             } else {
                 userCred = await signInWithEmailAndPassword(auth, cleanEmail, password);
 
@@ -193,7 +190,7 @@ export default function Login({ onLogin }) {
                         <Lightbulb className="w-5 h-5 fill-white/20" />
                     </div>
                     <span className="text-xl font-extrabold tracking-tight text-slate-900">
-                        Think<span className="text-orange-600">Together</span>
+                        Class<span className="text-orange-600">Brainstorm</span>
                     </span>
                 </div>
                 <a href="#help" onClick={(e) => { e.preventDefault(); showToast("Support team notified!"); }} className="text-xs font-semibold text-slate-500 hover:text-orange-600 transition-colors flex items-center gap-1">
