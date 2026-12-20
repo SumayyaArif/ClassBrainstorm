@@ -1,29 +1,200 @@
 @import "tailwindcss";
+@source "./";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
+  /* Tailwind v4 default border = currentColor; give a proper light/dark default */
+  *, ::after, ::before, ::backdrop, ::file-selector-button {
+    @apply border-slate-200 dark:border-slate-700;
+  }
+  html {
+    @apply bg-slate-100 dark:bg-slate-950;
+  }
   body {
-    @apply bg-slate-100 text-slate-800 antialiased font-sans min-h-screen;
+    @apply bg-slate-100 text-slate-800 dark:bg-slate-950 dark:text-slate-100 antialiased font-sans min-h-screen transition-colors duration-200;
   }
 }
 
-/* Custom Drag Canvas Styling */
+/* Shared building blocks so every page looks the same in light + dark mode */
+@layer components {
+  .card {
+    @apply bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm;
+  }
+  .subcard {
+    @apply rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70;
+  }
+  .field {
+    @apply border border-slate-300 dark:border-slate-700 rounded-lg bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-400/60 disabled:opacity-60 disabled:cursor-not-allowed;
+  }
+  .muted {
+    @apply text-slate-500 dark:text-slate-400;
+  }
+}
+
+/* ===== FULL-SCREEN DARK MODE (whole page, like a mobile app) =====
+   Plain CSS (not utility classes) so the page itself, the area behind/below
+   the content, native controls, popups and scrollbars all follow the theme. */
+:root { color-scheme: light; }
+:root.dark { color-scheme: dark; }
+
+html, body, #root { min-height: 100%; }
+html.dark,
+html.dark body,
+html.dark #root {
+  background-color: #020617; /* slate-950 */
+  color: #f1f5f9;            /* slate-100 */
+}
+
+/* native form controls + dropdown lists */
+.dark input,
+.dark select,
+.dark textarea {
+  color-scheme: dark;
+}
+.dark select option {
+  background-color: #1e293b;
+  color: #f1f5f9;
+}
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: #64748b;
+}
+.dark input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+  filter: invert(1);
+}
+.dark ::selection {
+  background: rgba(99, 102, 241, 0.45);
+}
+
 .dot-grid-bg {
   background-image: radial-gradient(#cbd5e1 1.5px, transparent 1.5px);
   background-size: 24px 24px;
 }
 
-/* Custom Scrollbar */
+.dark .dot-grid-bg {
+  background-image: radial-gradient(#334155 1.5px, transparent 1.5px);
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #f1f5f9;
+  @apply bg-slate-100 dark:bg-slate-900;
 }
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 4px;
+  @apply bg-slate-300 dark:bg-slate-700 rounded;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  @apply bg-slate-400 dark:bg-slate-600;
 }
+
+/* =====================================================================
+   THEME LAYER (plain CSS, so it never depends on Tailwind's class scan)
+   ===================================================================== */
+:root { --page-bg:#f1f5f9; --surface:#ffffff; --ring-active:#0f172a; }
+:root.dark { --page-bg:#020617; --surface:#0f172a; --ring-active:#f1f5f9; }
+
+/* whole app shell = whole screen in dark mode */
+.app-shell { background-color: var(--page-bg); color:#1e293b; }
+.dark .app-shell { color:#f1f5f9; }
+
+/* left drawer (teacher: all screens, student board: phones/tablets only) */
+.side-drawer {
+  position:fixed; top:0; bottom:0; left:0; z-index:60;
+  width:88%; max-width:20rem; padding:.75rem;
+  display:flex; flex-direction:column; gap:1rem;
+  overflow-y:auto; overscroll-behavior:contain;
+  background:#f1f5f9; box-shadow:0 25px 50px -12px rgba(0,0,0,.35);
+  transform:translateX(-100%); visibility:hidden;
+  transition:transform .3s ease, visibility 0s linear .3s;
+}
+.side-drawer.open { transform:translateX(0); visibility:visible; transition-delay:0s; }
+.dark .side-drawer { background:#0f172a; }
+@media (prefers-reduced-motion: reduce) { .side-drawer { transition:none; } }
+@media (max-width:1023px) {
+  .drawer-bg { background:#f1f5f9; }
+  .dark .drawer-bg { background:#0f172a; }
+}
+
+/* drawer navigation */
+.nav-item {
+  display:flex; align-items:center; gap:.625rem; width:100%;
+  padding:.65rem .75rem; border-radius:.75rem; text-align:left;
+  font-size:.8125rem; font-weight:700; color:#334155;
+  transition:background-color .15s;
+}
+.nav-item:hover { background:#e2e8f0; }
+.nav-item:focus-visible { outline:2px solid #6366f1; outline-offset:2px; }
+.nav-item.active, .dark .nav-item.active { background:#4f46e5; color:#fff; }
+.dark .nav-item { color:#cbd5e1; }
+.dark .nav-item:hover { background:#1e293b; }
+
+/* leaderboard */
+.leader-card {
+  border-radius:1rem; padding:1rem; border:1px solid #fcd34d;
+  background:linear-gradient(135deg, rgba(245,158,11,.14), rgba(249,115,22,.06) 50%, #f8fafc);
+  box-shadow:0 1px 2px rgba(0,0,0,.05);
+}
+.dark .leader-card {
+  border-color:#92400e;
+  background:linear-gradient(135deg, rgba(245,158,11,.16), rgba(249,115,22,.05) 50%, #0f172a);
+}
+.leader-title { color:#0f172a; }
+.dark .leader-title { color:#fde68a; }
+.leader-row {
+  display:flex; align-items:center; justify-content:space-between; gap:.5rem;
+  padding:.5rem; border-radius:.75rem; border:1px solid #e2e8f0;
+  background:#fff; color:#0f172a; font-size:.75rem;
+}
+.dark .leader-row { background:#1e293b; border-color:#334155; color:#f1f5f9; }
+
+/* teacher "visible / hidden" banner */
+.banner { border-radius:1rem; padding:1rem; border:1px solid; box-shadow:0 1px 2px rgba(0,0,0,.05); }
+.banner-ok   { background:#ecfdf5; border-color:#a7f3d0; color:#064e3b; }
+.banner-warn { background:#fffbeb; border-color:#fcd34d; color:#78350f; }
+.dark .banner-ok   { background:rgba(6,78,59,.35);  border-color:#065f46; color:#d1fae5; }
+.dark .banner-warn { background:rgba(120,53,15,.35); border-color:#92400e; color:#fde68a; }
+
+/* student action buttons (same look as the teacher's Create Problem / Export buttons) */
+.pill { transition:opacity .15s; }
+.pill:not(.pill-active) { opacity:.75; }
+.pill:not(.pill-active):hover { opacity:1; }
+.pill-active { box-shadow:0 0 0 2px var(--surface), 0 0 0 4px var(--ring-active); }
+
+/* =====================================================================
+   SAFETY NET: any light-only surface / text still turns dark in dark mode.
+   Sticky notes (.idea-note) keep their own colours.
+   ===================================================================== */
+.dark :is(.bg-white, .bg-slate-50, .bg-slate-100) { background-color:#1e293b; }
+.dark .bg-slate-200 { background-color:#334155; }
+.dark .bg-white\/90 { background-color:rgba(30,41,59,.9); }
+.dark .bg-slate-200\/80 { background-color:rgba(15,23,42,.6); }
+.dark .bg-slate-100\/60 { background-color:rgba(2,6,23,.6); }
+.dark :is(.text-slate-900, .text-slate-800):not(.idea-note *) { color:#f1f5f9; }
+.dark .text-slate-700:not(.idea-note *) { color:#e2e8f0; }
+.dark .text-slate-600:not(.idea-note *) { color:#cbd5e1; }
+.dark .bg-indigo-50 { background-color:rgba(99,102,241,.12); }
+.dark .bg-indigo-100 { background-color:rgba(99,102,241,.18); }
+.dark :is(.text-indigo-600, .text-indigo-700, .text-indigo-800, .text-indigo-900, .text-indigo-950):not(.idea-note *) { color:#a5b4fc; }
+.dark .bg-emerald-50 { background-color:rgba(16,185,129,.12); }
+.dark .bg-emerald-100 { background-color:rgba(16,185,129,.18); }
+.dark :is(.text-emerald-600, .text-emerald-700, .text-emerald-800, .text-emerald-900, .text-emerald-950):not(.idea-note *) { color:#6ee7b7; }
+.dark .bg-amber-50 { background-color:rgba(245,158,11,.12); }
+.dark .bg-amber-100 { background-color:rgba(245,158,11,.18); }
+.dark :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900, .text-amber-950):not(.idea-note *) { color:#fcd34d; }
+.dark .bg-red-50 { background-color:rgba(239,68,68,.12); }
+.dark .bg-red-100 { background-color:rgba(239,68,68,.18); }
+.dark :is(.text-red-600, .text-red-700, .text-red-800, .text-red-900, .text-red-950):not(.idea-note *) { color:#fca5a5; }
+.dark .bg-purple-50 { background-color:rgba(168,85,247,.12); }
+.dark .bg-purple-100 { background-color:rgba(168,85,247,.18); }
+.dark :is(.text-purple-600, .text-purple-700, .text-purple-800, .text-purple-900, .text-purple-950):not(.idea-note *) { color:#d8b4fe; }
+.dark .bg-blue-50 { background-color:rgba(59,130,246,.12); }
+.dark .bg-blue-100 { background-color:rgba(59,130,246,.18); }
+.dark :is(.text-blue-600, .text-blue-700, .text-blue-800, .text-blue-900, .text-blue-950):not(.idea-note *) { color:#93c5fd; }
+.dark .bg-teal-50 { background-color:rgba(20,184,166,.12); }
+.dark .bg-teal-100 { background-color:rgba(20,184,166,.18); }
+.dark :is(.text-teal-600, .text-teal-700, .text-teal-800, .text-teal-900, .text-teal-950):not(.idea-note *) { color:#5eead4; }
+.dark .bg-orange-50 { background-color:rgba(249,115,22,.12); }
+.dark .bg-orange-100 { background-color:rgba(249,115,22,.18); }
+.dark :is(.text-orange-600, .text-orange-700, .text-orange-800, .text-orange-900, .text-orange-950):not(.idea-note *) { color:#fdba74; }

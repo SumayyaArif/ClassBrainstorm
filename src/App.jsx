@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
-import { Users, Shield, Bell, Megaphone, LogOut, CheckCircle2, X, Menu, Rocket, Sparkles } from "lucide-react";
+import { Users, Shield, Bell, Megaphone, LogOut, CheckCircle2, X, Menu, Rocket, Sparkles, Sun, Moon, MessagesSquare } from "lucide-react";
 import Login from "./auth/Login";
 import { logoutFirebaseUser, subscribeAuthState } from "./auth/auth";
 import { subscribeCollection, addItem, updateItem, deleteItem, setItem } from "./firebase/db";
 import StudentDashboard from "./student/StudentDashboard";
 import TeacherDashboard from "./teacher/TeacherDashboard";
-import { textSimilarity, buildAISummary, exportPdfReport, exportExcelWorkbook } from "./teacher/teacherExports";
+import { textSimilarity, getSharedKeywords, buildAISummary, exportPdfReport, exportExcelWorkbook } from "./teacher/teacherExports";
 
 const LS_USER = "cb_user";
 const LS_UI = "cb_ui";
@@ -24,29 +24,46 @@ const DEVELOPMENT_STAGES = [
 ];
 
 const CLUSTER_COLORS = [
-  { bg: "bg-purple-50/60", border: "border-purple-300" },
-  { bg: "bg-blue-50/60", border: "border-blue-300" },
-  { bg: "bg-emerald-50/60", border: "border-emerald-300" },
-  { bg: "bg-amber-50/60", border: "border-amber-300" }
+  { bg: "bg-purple-50/60 dark:bg-purple-950/30", border: "border-purple-300 dark:border-purple-800" },
+  { bg: "bg-blue-50/60 dark:bg-blue-950/30", border: "border-blue-300 dark:border-blue-800" },
+  { bg: "bg-emerald-50/60 dark:bg-emerald-950/30", border: "border-emerald-300 dark:border-emerald-800" },
+  { bg: "bg-amber-50/60 dark:bg-amber-950/30", border: "border-amber-300 dark:border-amber-800" }
 ];
 
 const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const todayStr = () => new Date().toISOString().slice(0, 10);
-const yesterdayStr = () => new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+const nowTime = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-const computeStreakUpdate = (student) => {
-  const today = todayStr();
-  const lastDate = student?.lastActiveDate || "";
-  const streak = lastDate === today ? Math.max(1, student?.streak || 1) : lastDate === yesterdayStr() ? (student?.streak || 0) + 1 : 1;
-  return { streak, lastActiveDate: today };
+/* ---------- everything below is computed from REAL records (ideas, comments, chats) ---------- */
+// Firestore createdAt -> ms (null = write still pending => "now"; missing on very old docs => 0)
+const tsOf = (c) => (c?.seconds ? c.seconds * 1000 : c === null ? Date.now() : 0);
+// ids like "ic_1712345678901" / "scr_1712345678901" carry their creation time
+const idTs = (id) => { const m = /_(\d{10,})$/.exec(String(id || "")); return m ? Number(m[1]) : 0; };
+const dayKey = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const timeAgo = (ts) => {
+  if (!ts) return "No activity yet";
+  const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (sec < 60) return "Just now";
+  if (sec < 3600) return `${Math.floor(sec / 60)}m ago`;
+  if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`;
+  return `${Math.floor(sec / 86400)}d ago`;
 };
+const streakFromStamps = (stamps) => {
+  const days = new Set(stamps.map(dayKey));
+  const d = new Date();
+  if (!days.has(dayKey(d.getTime()))) d.setDate(d.getDate() - 1); // today not active yet -> streak may still be alive from yesterday
+  let streak = 0;
+  while (days.has(dayKey(d.getTime()))) { streak++; d.setDate(d.getDate() - 1); }
+  return streak;
+};
+// only a "last seen" marker is stored on the student document; counts/streak are derived from real data
+const activityPatch = () => ({ lastActiveAt: Date.now() });
 
 const MentionText = ({ text, names }) => {
   if (!text) return null;
   const list = [...new Set(names || [])].filter(Boolean).sort((a, b) => b.length - a.length);
   if (!list.length) return <>{text}</>;
   const re = new RegExp(`(@(?:${list.map(escapeRe).join("|")})(?![\\w]))`, "gi");
-  return <>{text.split(re).map((p, i) => (i % 2 === 1 ? <span key={i} className="font-bold text-indigo-700 bg-indigo-100/70 rounded px-0.5">{p}</span> : <React.Fragment key={i}>{p}</React.Fragment>))}</>;
+  return <>{text.split(re).map((p, i) => (i % 2 === 1 ? <span key={i} className="font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-100/70 dark:bg-indigo-900/40 rounded px-0.5">{p}</span> : <React.Fragment key={i}>{p}</React.Fragment>))}</>;
 };
 
 const MentionInput = ({ value, onChange, names, placeholder, className = "", disabled, onEnter, autoFocus }) => {
@@ -56,7 +73,7 @@ const MentionInput = ({ value, onChange, names, placeholder, className = "", dis
     <div className="relative flex-1 min-w-0">
       <input
         type="text" value={value} disabled={disabled} placeholder={placeholder} autoFocus={autoFocus}
-        className={`${className} w-full`}
+        className={`field ${className} w-full`}
         onChange={(e) => {
           onChange(e.target.value);
           const m = /(^|\s)@([^@\n]{0,20})$/.exec(e.target.value.slice(0, e.target.selectionStart));
@@ -70,8 +87,8 @@ const MentionInput = ({ value, onChange, names, placeholder, className = "", dis
         onBlur={() => setTimeout(() => setQuery(null), 150)}
       />
       {matches.length > 0 && (
-        <div className="absolute bottom-full mb-1 left-0 z-30 w-48 bg-white border rounded-lg shadow-lg overflow-hidden">
-          {matches.map((n) => <button key={n} type="button" onMouseDown={(e) => { e.preventDefault(); onChange(value.replace(/@[^@\n]{0,20}$/, `@${n} `)); setQuery(null); }} className="w-full text-left text-[11px] px-2.5 py-1.5 hover:bg-indigo-50">@{n}</button>)}
+        <div className="absolute bottom-full mb-1 left-0 z-30 w-48 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg overflow-hidden">
+          {matches.map((n) => <button key={n} type="button" onMouseDown={(e) => { e.preventDefault(); onChange(value.replace(/@[^@\n]{0,20}$/, `@${n} `)); setQuery(null); }} className="w-full text-left text-[11px] px-2.5 py-1.5 hover:bg-indigo-50 dark:hover:bg-slate-700">@{n}</button>)}
         </div>
       )}
     </div>
@@ -82,9 +99,9 @@ const InlineEdit = ({ initial, names, onSave, onCancel }) => {
   const [val, setVal] = useState(initial || "");
   return (
     <div className="flex gap-1 mt-1">
-      <MentionInput value={val} onChange={setVal} names={names} autoFocus onEnter={() => onSave(val)} className="text-[11px] px-2 py-1 border border-indigo-300 rounded bg-white" />
+      <MentionInput value={val} onChange={setVal} names={names} autoFocus onEnter={() => onSave(val)} className="text-[11px] px-2 py-1" />
       <button type="button" onClick={() => onSave(val)} className="bg-indigo-600 text-white text-[10px] font-semibold px-2 rounded">Save</button>
-      <button type="button" onClick={onCancel} className="bg-slate-100 text-slate-600 text-[10px] font-semibold px-2 rounded">Cancel</button>
+      <button type="button" onClick={onCancel} className="bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-semibold px-2 rounded">Cancel</button>
     </div>
   );
 };
@@ -102,8 +119,11 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [currentStudentId, setCurrentStudentId] = useState("");
   const [studentCheckDone, setStudentCheckDone] = useState(false);
+  const [studentsLoaded, setStudentsLoaded] = useState(false);
+  const [theme, setTheme] = useState(() => lsGet("cb_theme") || savedUI().theme || "light");
+  const [studentView, setStudentView] = useState(() => savedUI().studentView || "board");
 
-  const [students, setStudents] = useState([]);
+  const [rawStudents, setStudents] = useState([]);
   const [groups, setGroups] = useState([]);
   const [problems, setProblems] = useState([]);
   const [selectedProblemId, setSelectedProblemId] = useState(() => savedUI().selectedProblemId || "");
@@ -116,10 +136,14 @@ export default function App() {
 
   const [showNotifDropdown, setShowNotifDropdown] = useState(false);
   const [showSidebar, setShowSidebar] = useState(false);
-  const [, setSelectedStudentForAnalytics] = useState(null);
+  const [selectedStudentForAnalytics, setSelectedStudentForAnalytics] = useState(null);
   const [viewFilter, setViewFilter] = useState("all");
   const [editing, setEditing] = useState(null);
   const [popups, setPopups] = useState([]);
+
+  const [studentSearch, setStudentSearch] = useState("");
+  const [memberSearchQuery, setMemberSearchQuery] = useState("");
+  const [pendingMembers, setPendingMembers] = useState([]);
 
   const [newGroupName, setNewGroupName] = useState("");
   const [groupMemberInputs, setGroupMemberInputs] = useState({});
@@ -170,6 +194,37 @@ export default function App() {
     setTimeout(() => setPopups((prev) => prev.filter((p) => p.id !== id)), 5000);
   };
 
+  /* ---------- students: every number is derived from the real collections ---------- */
+  const students = useMemo(() => {
+    const acc = {};
+    const get = (id) => (acc[id] ||= { ideas: 0, comments: 0, votes: 0, stamps: [] });
+    ideas.forEach((i) => {
+      if (i.studentId) { const a = get(i.studentId); a.ideas++; a.stamps.push(tsOf(i.createdAt)); }
+      (i.votedBy || []).forEach((v) => { get(v).votes++; });
+      (i.ideaComments || []).forEach((cm) => { if (cm.studentId) { const a = get(cm.studentId); a.comments++; a.stamps.push(idTs(cm.id)); } });
+    });
+    problemComments.forEach((pc) => {
+      if (pc.studentId) { const a = get(pc.studentId); a.comments++; a.stamps.push(tsOf(pc.createdAt)); }
+      (pc.studentReplies || []).forEach((r) => { if (r.studentId) { const a = get(r.studentId); a.comments++; a.stamps.push(idTs(r.id)); } });
+    });
+    privateChats.forEach((ch) => { if (ch.studentId) { const a = get(ch.studentId); a.comments++; a.stamps.push(tsOf(ch.createdAt)); } });
+    // a profile with no linked account and no real activity is leftover test data -> not shown
+    return rawStudents.filter((s) => s.userId || acc[s.id]).map((s) => {
+      const a = acc[s.id] || { ideas: 0, comments: 0, votes: 0, stamps: [] };
+      const stamps = [...a.stamps, typeof s.lastActiveAt === "number" ? s.lastActiveAt : 0].filter(Boolean);
+      const lastActiveAt = stamps.length ? Math.max(...stamps) : 0;
+      return { ...s, ideasCount: a.ideas, commentsCount: a.comments, upvotesGiven: a.votes, streak: streakFromStamps(stamps), lastActiveAt, lastActive: timeAgo(lastActiveAt) };
+    });
+  }, [rawStudents, ideas, problemComments, privateChats]);
+
+  /* ---------- theme (light / dark) ---------- */
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    document.documentElement.style.colorScheme = theme;
+    lsSet("cb_theme", theme); // theme is remembered everywhere (also on the login page)
+    if (currentUser) lsSet(LS_UI, { ...savedUI(), theme, teacherTab, selectedProblemId, queryProblemId, studentView });
+  }, [theme, currentUser, teacherTab, selectedProblemId, queryProblemId, studentView]);
+
   useEffect(() => {
     const unsub = subscribeAuthState((fbUser) => {
       if (!fbUser) { lsDel(LS_USER); setCurrentUser(null); }
@@ -183,13 +238,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (currentUser) lsSet(LS_UI, { teacherTab, selectedProblemId, queryProblemId });
-  }, [currentUser, teacherTab, selectedProblemId, queryProblemId]);
-
-  useEffect(() => {
     if (!currentUser || !authReady) return;
     const unsubs = [
-      subscribeCollection("students", setStudents), subscribeCollection("groups", setGroups),
+      subscribeCollection("students", (d) => { setStudents(d); setStudentsLoaded(true); }), subscribeCollection("groups", setGroups),
       subscribeCollection("problems", setProblems), subscribeCollection("ideas", setIdeas),
       subscribeCollection("problemComments", setProblemComments), subscribeCollection("privateChats", setPrivateChats),
       subscribeCollection("announcements", setAnnouncements), subscribeCollection("notifications", setNotifications),
@@ -198,24 +249,21 @@ export default function App() {
     return () => unsubs.forEach((u) => u());
   }, [currentUser, authReady]);
 
+  /* find (or create) the student profile of the logged-in student */
   useEffect(() => {
-    if (!currentUser || currentUser.role !== "student" || studentCheckDone || !students.length) {
-      if (currentUser?.role === "teacher") setStudentCheckDone(true);
-      return;
-    }
-    const existing = students.find((s) => s.userId === currentUser.uid);
+    if (!currentUser) return;
+    if (currentUser.role === "teacher") { setStudentCheckDone(true); return; }
+    if (studentCheckDone || !studentsLoaded) return;
+    const existing = rawStudents.find((s) => s.userId === currentUser.uid);
     if (existing) { setCurrentStudentId(existing.id); setStudentCheckDone(true); }
     else {
       const newId = "s_" + currentUser.uid.slice(0, 12);
-      setItem("students", newId, {
-        id: newId, userId: currentUser.uid, email: currentUser.email, name: currentUser.name,
-        avatar: "🎓", groupId: "", ideasCount: 0, commentsCount: 0, upvotesGiven: 0,
-        problemsAttempted: 0, attemptedProblems: [], streak: 0, lastActiveDate: "", lastActive: "Just now"
-      });
+      // only identity fields are written (merge) so an existing profile's counters/group are never overwritten
+      setItem("students", newId, { id: newId, userId: currentUser.uid, email: currentUser.email || "", name: currentUser.name, avatar: "🎓" });
       setCurrentStudentId(newId);
       setStudentCheckDone(true);
     }
-  }, [currentUser, students, studentCheckDone]);
+  }, [currentUser, rawStudents, studentsLoaded, studentCheckDone]);
 
   const currentStudent = students.find((s) => s.id === currentStudentId) || null;
   const currentGroup = groups.find((g) => g.id === currentStudent?.groupId) || null;
@@ -226,13 +274,51 @@ export default function App() {
   const studentsCanSeeEachOther = activeProblem?.peerResponsesVisible !== false;
   const canManageActiveProblem = role === "teacher" && isProblemOwner(activeProblem);
 
+  /* ---------- problem expiry ---------- */
+  const isProblemExpired = (prob) => {
+    if (!prob?.deadline) return false;
+    const ts = new Date(prob.deadline).getTime();
+    return !Number.isNaN(ts) && ts <= Date.now();
+  };
+  const isActiveProblemExpired = isProblemExpired(activeProblem);
+  const blockIfExpired = (problemId) => {
+    const prob = problems.find((p) => p.id === problemId) || activeProblem;
+    if (isProblemExpired(prob)) {
+      showPopup("Problem Expired", "This problem has expired. No further activity is allowed.", "info");
+      return true;
+    }
+    return false;
+  };
+
+  useEffect(() => {
+    const deadline = activeProblem?.deadline;
+    if (!deadline) { setTimeLeft("No Deadline"); return; }
+    const tick = () => {
+      const diff = new Date(deadline).getTime() - Date.now();
+      if (Number.isNaN(diff)) { setTimeLeft("No Deadline"); return; }
+      if (diff <= 0) { setTimeLeft("Expired"); return; }
+      const d = Math.floor(diff / 86400000);
+      const h = Math.floor((diff / 3600000) % 24);
+      const m = Math.floor((diff / 60000) % 60);
+      const s = Math.floor((diff / 1000) % 60);
+      setTimeLeft(`${d > 0 ? d + "d " : ""}${h}h ${m}m ${s}s`);
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [activeProblem?.id, activeProblem?.deadline]);
+
   const leaderboardData = useMemo(() => [...students].map((s) => {
+    const ideasCount = s.ideasCount || 0, upvotesGiven = s.upvotesGiven || 0, commentsCount = s.commentsCount || 0;
     const highRatedIdeas = ideas.filter((i) => i.studentId === s.id && (i.rating >= 4 || i.badge)).length;
-    return { ...s, highRatedIdeas, score: (s.ideasCount * 10) + (highRatedIdeas * 15) + (s.upvotesGiven * 2) + ((s.streak || 0) * 5) };
+    return { ...s, ideasCount, upvotesGiven, commentsCount, highRatedIdeas, score: (ideasCount * 10) + (highRatedIdeas * 15) + (upvotesGiven * 2) + ((s.streak || 0) * 5) };
   }).sort((a, b) => b.score - a.score), [students, ideas]);
 
   const participationData = useMemo(() => {
-    const scored = students.map((s) => ({ ...s, pScore: (s.ideasCount || 0) + (s.commentsCount || 0) + (s.upvotesGiven || 0) }));
+    const scored = students.map((s) => {
+      const ideasCount = s.ideasCount || 0, commentsCount = s.commentsCount || 0, upvotesGiven = s.upvotesGiven || 0;
+      return { ...s, ideasCount, commentsCount, upvotesGiven, pScore: ideasCount + commentsCount + upvotesGiven };
+    });
     const maxScore = Math.max(0, ...scored.map((s) => s.pScore));
     const avgScore = scored.length ? scored.reduce((a, s) => a + s.pScore, 0) / scored.length : 0;
     return scored.map((s) => {
@@ -244,27 +330,34 @@ export default function App() {
     }).sort((a, b) => b.pScore - a.pScore);
   }, [students]);
 
+  /* ---------- idea clustering (criteria documented in teacherExports.js > CLUSTERING_CRITERIA) ---------- */
   const clusteredIdeasByProblem = useMemo(() => {
     const result = {};
     problems.forEach((prob) => {
       const probIdeas = ideas.filter((i) => i.problemId === prob.id);
       const clusters = [];
       const used = new Set();
-      probIdeas.forEach((idea, i) => {
-        if (used.has(idea.id)) return;
-        const cluster = { id: `cluster_${prob.id}_${i}`, items: [idea], avgRating: 0, totalVotes: idea.votes || 0, topBadge: idea.badge || "" };
-        used.add(idea.id);
-        probIdeas.forEach((other, j) => {
-          if (j > i && !used.has(other.id) && textSimilarity(idea.content, other.content) >= clusterThreshold) {
-            cluster.items.push(other);
-            used.add(other.id);
-          }
+      probIdeas.forEach((seed) => {
+        if (used.has(seed.id)) return;
+        used.add(seed.id);
+        const items = [seed];
+        const sims = [];
+        probIdeas.forEach((other) => {
+          if (used.has(other.id)) return;
+          const sim = textSimilarity(seed.content, other.content, seed.tag, other.tag);
+          if (sim >= clusterThreshold) { items.push(other); sims.push(sim); used.add(other.id); }
         });
-        const rated = cluster.items.filter((x) => x.rating > 0);
-        cluster.avgRating = rated.length ? rated.reduce((s, x) => s + x.rating, 0) / rated.length : 0;
-        cluster.totalVotes = cluster.items.reduce((s, x) => s + (x.votes || 0), 0);
-        cluster.topBadge = cluster.items.map((x) => x.badge).find(Boolean) || "";
-        clusters.push(cluster);
+        const rated = items.filter((x) => x.rating > 0);
+        clusters.push({
+          id: `cluster_${prob.id}_${seed.id}`,
+          seedId: seed.id,
+          items,
+          keywords: getSharedKeywords(items),
+          avgSimilarity: sims.length ? sims.reduce((a, b) => a + b, 0) / sims.length : 0,
+          avgRating: rated.length ? rated.reduce((s, x) => s + x.rating, 0) / rated.length : 0,
+          totalVotes: items.reduce((s, x) => s + (x.votes || 0), 0),
+          topBadge: items.map((x) => x.badge).find(Boolean) || ""
+        });
       });
       result[prob.id] = clusters.sort((a, b) => b.items.length - a.items.length || b.totalVotes - a.totalVotes);
     });
@@ -277,7 +370,7 @@ export default function App() {
       if (cluster.items.length < 2) return;
       cluster.items.forEach((idea) => {
         map[idea.id] = {
-          similarTo: cluster.items.filter((o) => o.id !== idea.id).map((o) => ({ id: o.id, name: o.studentName, sim: textSimilarity(idea.content, o.content) }))
+          similarTo: cluster.items.filter((o) => o.id !== idea.id).map((o) => ({ id: o.id, name: o.studentName, sim: textSimilarity(idea.content, o.content, idea.tag, o.tag) }))
         };
       });
     }));
@@ -286,18 +379,9 @@ export default function App() {
 
   const totalSimilarClusters = useMemo(() => Object.values(clusteredIdeasByProblem).reduce((sum, cs) => sum + cs.filter((c) => c.items.length >= 2).length, 0), [clusteredIdeasByProblem]);
 
-  useEffect(() => {
-    if (!activeProblem?.deadline) { setTimeLeft("No Deadline"); return; }
-    const timer = setInterval(() => {
-      const diff = new Date(activeProblem.deadline).getTime() - Date.now();
-      if (diff <= 0) setTimeLeft("Expired");
-      else setTimeLeft(`${Math.floor((diff / 3600000) % 24)}h ${Math.floor((diff / 60000) % 60)}m ${Math.floor((diff / 1000) % 60)}s`);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [activeProblem]);
-
+  /* ---------- notifications ---------- */
   const addNotification = (text, { audience = "all", studentId = null, teacherId = null } = {}) =>
-    addItem("notifications", { text, time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), audience, studentId, teacherId });
+    addItem("notifications", { text, time: nowTime(), audience, studentId, teacherId });
 
   const visibleNotifications = useMemo(() => notifications.filter((n) => {
     const aud = n.audience || "all";
@@ -317,95 +401,177 @@ export default function App() {
 
   const handleLogin = (user) => {
     const fullUser = { ...user, name: user.role === "student" && (!user.name || user.name === "Student User") ? "Student" : user.name };
-    setCurrentUser(fullUser); setRole(user.role); setStudentCheckDone(false); lsSet(LS_USER, fullUser);
+    setCurrentStudentId(""); setStudentCheckDone(false); setStudentsLoaded(false); setStudents([]);
+    setStudentView("board"); setCurrentUser(fullUser); setRole(user.role); lsSet(LS_USER, fullUser);
   };
-  const handleLogout = async () => { lsDel(LS_USER); lsDel(LS_UI); await logoutFirebaseUser(); setCurrentUser(null); };
+  const handleLogout = async () => {
+    lsDel(LS_USER); lsDel(LS_UI);
+    await logoutFirebaseUser();
+    setCurrentStudentId(""); setStudentCheckDone(false); setStudentsLoaded(false); setStudents([]);
+    setCurrentUser(null);
+  };
+
+  // Class Discussion is a separate screen (tab) for students
+  const openDiscussion = () => {
+    setShowSidebar(false);
+    setStudentView("discussion");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  /* ---------- groups ---------- */
+  const isInAnotherGroup = (student, exceptGroupId = null) => {
+    if (!student?.groupId || student.groupId === exceptGroupId) return false;
+    return groups.some((g) => g.id === student.groupId);
+  };
+  const warnAlreadyInGroup = () => showPopup("Group Notice", "This member is already part of another group.", "info");
+
+  const handlePickMember = (student) => {
+    const live = students.find((s) => s.id === student.id) || student;
+    if (isInAnotherGroup(live)) { warnAlreadyInGroup(); return; }
+    setPendingMembers((prev) => (prev.some((m) => m.id === live.id) ? prev : [...prev, { id: live.id, name: live.name, avatar: live.avatar }]));
+    setMemberSearchQuery("");
+  };
+  const handleRemovePending = (id) => setPendingMembers((prev) => prev.filter((m) => m.id !== id));
 
   const handleCreateGroup = async (e) => {
     e.preventDefault();
-    if (!newGroupName.trim() || !currentStudent) return;
-    const newGId = "g_" + Date.now();
-    await addItem("groups", { id: newGId, name: newGroupName, members: [currentStudentId] });
-    await updateItem("students", currentStudentId, { groupId: newGId });
-    setNewGroupName("");
+    const name = newGroupName.trim();
+    if (!name) { showPopup("Group Notice", "Please type a group name first.", "info"); return; }
+    if (!currentStudent) { showPopup("Group Notice", "Your profile is still loading, please try again.", "info"); return; }
+    if (groups.some((g) => (g.name || "").toLowerCase() === name.toLowerCase())) {
+      showPopup("Group Notice", "A group with this name already exists.", "info");
+      return;
+    }
+    const conflict = pendingMembers.find((m) => isInAnotherGroup(students.find((s) => s.id === m.id)));
+    if (conflict) { warnAlreadyInGroup(); return; }
+
+    try {
+      const gid = "g_" + Date.now();
+      const memberIds = [currentStudentId, ...pendingMembers.map((m) => m.id)];
+      // setItem => Firestore document id === group.id
+      await setItem("groups", gid, { id: gid, name, members: memberIds });
+      for (const id of memberIds) await updateItem("students", id, { groupId: gid });
+
+      // leave the old group (best effort: old groups made by the previous code may not be updatable, that must not block creation)
+      if (currentGroup) {
+        try { await updateItem("groups", currentGroup.id, { members: (currentGroup.members || []).filter((id) => id !== currentStudentId) }); }
+        catch (err) { console.warn("Could not update old group:", err); }
+      }
+      setNewGroupName(""); setPendingMembers([]); setMemberSearchQuery("");
+      showPopup("Group Created", `"${name}" created with ${memberIds.length} member${memberIds.length === 1 ? "" : "s"}.`, "info");
+    } catch (err) {
+      console.error("Create group failed:", err);
+      showPopup("Group could not be created", err?.code === "permission-denied" ? "Firestore rules do not allow writing to 'groups'." : (err?.message || "Unknown error"), "info");
+    }
   };
+
   const handleAddMemberToGroup = async (targetGroupId, e) => {
     e?.preventDefault();
-    const name = (groupMemberInputs[targetGroupId] || "").trim();
+    const query = (groupMemberInputs[targetGroupId] || "").trim().toLowerCase();
     const targetGroup = groups.find((g) => g.id === targetGroupId);
-    if (!name || !targetGroup) return;
-    const newSId = "s_" + Date.now();
-    await setItem("students", newSId, { id: newSId, name, avatar: "🎓", groupId: targetGroupId, ideasCount: 0, commentsCount: 0, upvotesGiven: 0, problemsAttempted: 0, attemptedProblems: [], streak: 0, lastActiveDate: "", lastActive: "Just now" });
-    await updateItem("groups", targetGroupId, { members: [...targetGroup.members, newSId] });
+    if (!query || !targetGroup) return;
+
+    const exact = students.find((s) => (s.name || "").toLowerCase() === query);
+    const partial = students.filter((s) => (s.name || "").toLowerCase().includes(query));
+    const matched = exact || (partial.length === 1 ? partial[0] : null);
+    if (!matched) {
+      showPopup("Group Notice", partial.length > 1 ? "More than one student matches. Please type the full name." : "No student found with this name.", "info");
+      return;
+    }
+    if (isInAnotherGroup(matched, targetGroupId)) { warnAlreadyInGroup(); return; }
+    const members = targetGroup.members || [];
+    if (members.includes(matched.id) || matched.groupId === targetGroupId) {
+      showPopup("Group Notice", "This member is already in this group.", "info");
+      return;
+    }
+    await updateItem("groups", targetGroupId, { members: [...members, matched.id] });
+    await updateItem("students", matched.id, { groupId: targetGroupId });
     setGroupMemberInputs({ ...groupMemberInputs, [targetGroupId]: "" });
   };
+
   const handleRemoveMemberFromGroup = async (targetGroupId, studentId) => {
     const targetGroup = groups.find((g) => g.id === targetGroupId);
     if (!targetGroup) return;
-    await updateItem("groups", targetGroupId, { members: targetGroup.members.filter((id) => id !== studentId) });
+    await updateItem("groups", targetGroupId, { members: (targetGroup.members || []).filter((id) => id !== studentId) });
     await updateItem("students", studentId, { groupId: "" });
   };
+
   const handleSendPrivateChat = async (e) => {
     e.preventDefault();
     if (!newChatText.trim() || !currentGroup || !currentStudent) return;
-    await addItem("privateChats", { groupId: currentGroup.id, studentId: currentStudentId, sender: currentUser.name, text: newChatText, time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) });
-    await updateItem("students", currentStudentId, { commentsCount: (currentStudent.commentsCount || 0) + 1, lastActive: "Just now", ...computeStreakUpdate(currentStudent) });
+    await addItem("privateChats", { groupId: currentGroup.id, studentId: currentStudentId, sender: currentUser.name, text: newChatText, time: nowTime() });
+    await updateItem("students", currentStudentId, activityPatch());
     await notifyMentions(newChatText, "in your group chat");
     setNewChatText("");
   };
+
+  /* ---------- student activity (all blocked once the problem has expired) ---------- */
   const handleSendProblemComment = async (e) => {
     e.preventDefault();
+    if (isActiveProblemExpired) { showPopup("Problem Expired", "This problem has expired.", "info"); return; }
     if (!newProbCommentText.trim() || !currentStudent || !activeProblem) return;
-    await addItem("problemComments", { problemId: activeProblem.id, studentId: currentStudentId, studentName: currentUser.name, text: newProbCommentText, time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), teacherReply: "", studentReplies: [] });
-    await updateItem("students", currentStudentId, { commentsCount: (currentStudent.commentsCount || 0) + 1, lastActive: "Just now", ...computeStreakUpdate(currentStudent) });
+    await addItem("problemComments", { problemId: activeProblem.id, studentId: currentStudentId, studentName: currentUser.name, text: newProbCommentText, time: nowTime(), teacherReply: "", studentReplies: [] });
+    await updateItem("students", currentStudentId, activityPatch());
     await addNotification(`❓ ${currentUser.name} asked a question`, { audience: "teacher" });
     setNewProbCommentText("");
   };
+
   const handleAddIdea = async () => {
+    if (isActiveProblemExpired) { showPopup("Problem Expired", "This problem has expired.", "info"); return; }
     if (!newIdeaContent.trim() || !currentStudent || !activeProblem) return;
     await addItem("ideas", {
-      problemId: activeProblem.id, groupId: currentGroup?.id || "g_public", groupName: currentGroup?.name || "Independent",
+      problemId: activeProblem.id, groupId: currentGroup?.id || "", groupName: currentGroup?.name || "Independent",
       studentId: currentStudent.id, studentName: currentUser.name, content: newIdeaContent, color: newIdeaColor,
-      tag: "General", votes: 1, teacherReply: "", rating: 0, badge: "", visibleToStudents: true, teacherOnly: newIdeaVisibility === "teacher"
+      tag: "General", votes: 0, votedBy: [], teacherReply: "", rating: 0, badge: "", visibleToStudents: true, teacherOnly: newIdeaVisibility === "teacher"
     });
-    await updateItem("students", currentStudentId, { ideasCount: (currentStudent.ideasCount || 0) + 1, lastActive: "Just now", ...computeStreakUpdate(currentStudent) });
+    await updateItem("students", currentStudentId, activityPatch());
     showPopup("💡 New Idea Posted", `${currentUser.name}: "${newIdeaContent.slice(0, 60)}"`, "idea");
     setNewIdeaContent(""); setNewIdeaVisibility("class");
   };
+
   const handleUpvoteIdea = async (id) => {
     const idea = ideas.find((i) => i.id === id);
     if (!idea || !currentStudent) return;
-    await updateItem("ideas", id, { votes: (idea.votes || 0) + 1 });
-    await updateItem("students", currentStudentId, { upvotesGiven: (currentStudent.upvotesGiven || 0) + 1, ...computeStreakUpdate(currentStudent) });
+    if (blockIfExpired(idea.problemId)) return;
+    if ((idea.votedBy || []).includes(currentStudentId)) { showPopup("Already voted", "You have already voted for this idea.", "info"); return; }
+    await updateItem("ideas", id, { votes: (idea.votes || 0) + 1, votedBy: [...(idea.votedBy || []), currentStudentId] });
+    await updateItem("students", currentStudentId, activityPatch());
   };
+
   const handleAddIdeaComment = async (ideaId) => {
-    const text = (newIdeaCommentMap[ideaId] || "").trim();
     const idea = ideas.find((i) => i.id === ideaId);
+    const text = (newIdeaCommentMap[ideaId] || "").trim();
     if (!text || !idea) return;
-    await updateItem("ideas", ideaId, { ideaComments: [...(idea.ideaComments || []), { id: "ic_" + Date.now(), studentId: currentStudentId, studentName: currentUser.name, text, time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }] });
+    if (blockIfExpired(idea.problemId)) return;
+    await updateItem("ideas", ideaId, { ideaComments: [...(idea.ideaComments || []), { id: "ic_" + Date.now(), studentId: currentStudentId, studentName: currentUser.name, text, time: nowTime() }] });
+    if (currentStudent) await updateItem("students", currentStudentId, activityPatch());
     setNewIdeaCommentMap({ ...newIdeaCommentMap, [ideaId]: "" });
   };
+
   const handleToggleIdeaVisibility = (ideaId) => {
     const idea = ideas.find((i) => i.id === ideaId);
     if (idea) updateItem("ideas", ideaId, { visibleToStudents: idea.visibleToStudents === false });
   };
   const handleToggleTeacherOnly = (ideaId) => {
     const idea = ideas.find((i) => i.id === ideaId);
-    if (idea) updateItem("ideas", ideaId, { teacherOnly: !idea.teacherOnly });
+    if (!idea || blockIfExpired(idea.problemId)) return;
+    updateItem("ideas", ideaId, { teacherOnly: !idea.teacherOnly });
   };
   const handleToggleStudentsVisibility = (probId) => {
     const prob = problems.find((p) => p.id === probId);
     if (prob) updateItem("problems", probId, { peerResponsesVisible: prob.peerResponsesVisible === false });
   };
+
   const handleSaveProblem = async (e) => {
     e.preventDefault();
     if (!teacherProblemTitle.trim()) return;
     if (editingProblem) {
-      await updateItem("problems", editingProblem.id, { title: teacherProblemTitle, description: teacherProblemDesc, deadline: teacherProblemDeadline, peerResponsesVisible: teacherProblemPeerVisible, sharedWithTeachers: teacherProblemShared });
+      await updateItem("problems", editingProblem.id, { title: teacherProblemTitle, description: teacherProblemDesc, deadline: teacherProblemDeadline || "", peerResponsesVisible: teacherProblemPeerVisible, sharedWithTeachers: teacherProblemShared });
       setEditingProblem(null);
     } else {
       const id = "p_" + Date.now();
-      await setItem("problems", id, { id, title: teacherProblemTitle, description: teacherProblemDesc || "Collaborative solution design.", createdTime: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), deadline: teacherProblemDeadline || "2026-12-31T23:59", peerResponsesVisible: teacherProblemPeerVisible, sharedWithTeachers: teacherProblemShared, teacherId: currentUser.uid, teacherName: currentUser.name });
+      // deadline = expiry date & time. Empty => problem never expires.
+      await setItem("problems", id, { id, title: teacherProblemTitle, description: teacherProblemDesc || "", createdTime: nowTime(), deadline: teacherProblemDeadline || "", peerResponsesVisible: teacherProblemPeerVisible, sharedWithTeachers: teacherProblemShared, teacherId: currentUser.uid, teacherName: currentUser.name });
       setSelectedProblemId(id);
     }
     setShowTeacherModal(false);
@@ -427,15 +593,15 @@ export default function App() {
     if (!developIdea) return;
     const grp = groups.find((g) => g.id === devGroupId);
     const payload = { ideaId: developIdea.id, stage: devStage, note: devNote, groupId: devGroupId, groupName: grp?.name || "Whole Class", deadline: devDeadline, visibleToOthers: devVisibleToOthers, updatedAt: new Date().toLocaleString() };
-    const existing = getDevelopment(developIdea.id);
-    if (existing) await updateItem("developments", existing.id, payload);
-    else await setItem("developments", developIdea.id, { id: "dev_" + Date.now(), createdAt: new Date().toLocaleString(), ...payload });
+    // document id is always the idea id; setItem(merge) works for both "assign" and "update"
+    // (the old code wrote a different `id` field, so updateItem later pointed to a missing document)
+    await setItem("developments", developIdea.id, { id: developIdea.id, ...payload });
     setDevelopIdea(null);
   };
   const handleCreateAnnouncement = async (e) => {
     e.preventDefault();
     if (!newAnnouncementTitle.trim() || !newAnnouncementText.trim()) return;
-    await addItem("announcements", { title: newAnnouncementTitle, content: newAnnouncementText, time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) });
+    await addItem("announcements", { title: newAnnouncementTitle, content: newAnnouncementText, time: nowTime() });
     setNewAnnouncementTitle(""); setNewAnnouncementText("");
   };
   const handleReplyToIdea = async (ideaId) => { if (replyTextMap[ideaId]?.trim()) { await updateItem("ideas", ideaId, { teacherReply: replyTextMap[ideaId] }); setReplyTextMap({ ...replyTextMap, [ideaId]: "" }); } };
@@ -444,18 +610,19 @@ export default function App() {
     const t = (newStudentReplyMap[commentId] || "").trim();
     const pc = problemComments.find((c) => c.id === commentId);
     if (!t || !pc) return;
-    await updateItem("problemComments", commentId, { studentReplies: [...(pc.studentReplies || []), { id: "scr_" + Date.now(), studentId: currentStudentId, studentName: currentUser.name, text: t, time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }] });
+    if (blockIfExpired(pc.problemId)) return;
+    await updateItem("problemComments", commentId, { studentReplies: [...(pc.studentReplies || []), { id: "scr_" + Date.now(), studentId: currentStudentId, studentName: currentUser.name, text: t, time: nowTime() }] });
     setNewStudentReplyMap({ ...newStudentReplyMap, [commentId]: "" });
   };
   const handleEditChat = async (id, text) => { await updateItem("privateChats", id, { text: text.trim(), edited: true }); setEditing(null); };
   const handleDeleteChat = async (chat) => { if (confirm("Delete this message?")) await deleteItem("privateChats", chat.id); };
-  const handleEditIdeaComment = async (idea, cid, text) => { await updateItem("ideas", idea.id, { ideaComments: (idea.ideaComments || []).map((c) => c.id === cid ? { ...c, text: text.trim(), edited: true } : c) }); setEditing(null); };
-  const handleDeleteIdeaComment = async (idea, c) => { if (confirm("Delete this comment?")) await updateItem("ideas", idea.id, { ideaComments: (idea.ideaComments || []).filter((x) => x.id !== c.id) }); };
-  const handleEditQuestion = async (pc, text) => { await updateItem("problemComments", pc.id, { text: text.trim(), edited: true }); setEditing(null); };
-  const handleDeleteQuestion = async (pc) => { if (confirm("Delete this question?")) await deleteItem("problemComments", pc.id); };
-  const handleEditStudentReply = async (pc, rid, text) => { await updateItem("problemComments", pc.id, { studentReplies: (pc.studentReplies || []).map((r) => r.id === rid ? { ...r, text: text.trim(), edited: true } : r) }); setEditing(null); };
-  const handleDeleteStudentReply = async (pc, sr) => { if (confirm("Delete this reply?")) await updateItem("problemComments", pc.id, { studentReplies: (pc.studentReplies || []).filter((r) => r.id !== sr.id) }); };
-  const handleDeleteIdea = async (idea) => { if (idea.studentId === currentStudentId && confirm("Delete this post?")) await deleteItem("ideas", idea.id); };
+  const handleEditIdeaComment = async (idea, cid, text) => { if (blockIfExpired(idea.problemId)) return; await updateItem("ideas", idea.id, { ideaComments: (idea.ideaComments || []).map((c) => c.id === cid ? { ...c, text: text.trim(), edited: true } : c) }); setEditing(null); };
+  const handleDeleteIdeaComment = async (idea, c) => { if (blockIfExpired(idea.problemId)) return; if (confirm("Delete this comment?")) await updateItem("ideas", idea.id, { ideaComments: (idea.ideaComments || []).filter((x) => x.id !== c.id) }); };
+  const handleEditQuestion = async (pc, text) => { if (blockIfExpired(pc.problemId)) return; await updateItem("problemComments", pc.id, { text: text.trim(), edited: true }); setEditing(null); };
+  const handleDeleteQuestion = async (pc) => { if (blockIfExpired(pc.problemId)) return; if (confirm("Delete this question?")) await deleteItem("problemComments", pc.id); };
+  const handleEditStudentReply = async (pc, rid, text) => { if (blockIfExpired(pc.problemId)) return; await updateItem("problemComments", pc.id, { studentReplies: (pc.studentReplies || []).map((r) => r.id === rid ? { ...r, text: text.trim(), edited: true } : r) }); setEditing(null); };
+  const handleDeleteStudentReply = async (pc, sr) => { if (blockIfExpired(pc.problemId)) return; if (confirm("Delete this reply?")) await updateItem("problemComments", pc.id, { studentReplies: (pc.studentReplies || []).filter((r) => r.id !== sr.id) }); };
+  const handleDeleteIdea = async (idea) => { if (idea.studentId !== currentStudentId || blockIfExpired(idea.problemId)) return; if (confirm("Delete this post?")) await deleteItem("ideas", idea.id); };
 
   const handleGenerateAISummary = () => {
     setGeneratingSummary(true);
@@ -471,8 +638,8 @@ export default function App() {
     showPopup("⬇️ Full Export Complete", `Downloaded "${filename}".`, "info");
   };
 
-  if (!authReady) return <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm">Loading…</div>;
-  if (!currentUser) return <Login onLogin={handleLogin} />;
+  if (!authReady) return <div className="app-shell min-h-screen flex items-center justify-center text-sm">Loading…</div>;
+  if (!currentUser) return <Login onLogin={handleLogin} theme={theme} setTheme={setTheme} />;
 
   const displayedIdeas = ideas.filter((i) => {
     if (i.problemId !== activeProblem?.id) return false;
@@ -486,10 +653,10 @@ export default function App() {
   const visibleProblemComments = problemComments.filter((pc) => pc.problemId === activeProblem?.id && (role !== "student" || studentsCanSeeEachOther || pc.studentId === currentStudentId));
 
   const sharedProps = {
-    showSidebar, setShowSidebar, leaderboardData, currentStudentId, developments, ideas,
+    showSidebar, setShowSidebar, leaderboardData, currentStudentId, developments, ideas, problems,
     DEVELOPMENT_STAGES, groups, students, currentGroup, handleRemoveMemberFromGroup,
     groupMemberInputs, setGroupMemberInputs, handleAddMemberToGroup, newGroupName, setNewGroupName,
-    handleCreateGroup, privateChats, currentStudent, editing, setEditing, mentionNames,
+    handleCreateGroup, pendingMembers, handlePickMember, handleRemovePending, privateChats, currentStudent, editing, setEditing, mentionNames,
     handleEditChat, handleDeleteChat, MentionText, MentionInput, InlineEdit, ActionBtns,
     newChatText, setNewChatText, handleSendPrivateChat, activeProblem, studentsCanSeeEachOther,
     timeLeft, visibleProblems, selectedProblemId, setSelectedProblemId, newIdeaContent, setNewIdeaContent,
@@ -507,18 +674,19 @@ export default function App() {
     setTeacherProblemPeerVisible, setTeacherProblemShared, setShowTeacherModal,
     canManageActiveProblem, teacherTab, setTeacherTab, setQueryProblemId, canvasRef,
     newAnnouncementTitle, setNewAnnouncementTitle, newAnnouncementText, setNewAnnouncementText,
-    handleCreateAnnouncement, setSelectedStudentForAnalytics, queryProblem: visibleProblems.find((p) => p.id === queryProblemId) || null,
+    handleCreateAnnouncement, selectedStudentForAnalytics, setSelectedStudentForAnalytics,
+    queryProblem: visibleProblems.find((p) => p.id === queryProblemId) || null,
     clusterSearch, setClusterSearch, clusterFilter, setClusterFilter, setExpandedClusters,
     clusterSort, setClusterSort, clusterThreshold, setClusterThreshold, CLUSTER_COLORS,
     expandedClusters, toggleCluster, handleBulkRateCluster, handleBulkBadgeCluster,
     handleToggleIdeaVisibility, handleOpenDevelop, handleRateIdea, handleSetBadge,
-    replyTextMap, setReplyTextMap, handleReplyToIdea, handleReplyToComment, problemComments
+    replyTextMap, setReplyTextMap, handleReplyToIdea, handleReplyToComment, problemComments,
+    studentSearch, setStudentSearch, memberSearchQuery, setMemberSearchQuery,
+    isActiveProblemExpired, isProblemExpired, openDiscussion, studentView, setStudentView, theme, setTheme
   };
 
-
-
   return (
-    <div className="min-h-screen flex flex-col bg-slate-100 font-sans break-words [overflow-x:clip]">
+    <div className="app-shell min-h-screen flex flex-col font-sans break-words [overflow-x:clip]">
       <div className="fixed top-4 right-4 z-[100] flex flex-col gap-2 w-80 max-w-[90vw]">
         {popups.map((p) => (
           <div key={p.id} className="rounded-xl shadow-xl border p-3.5 flex items-start gap-3 bg-slate-900 border-slate-700 text-slate-50">
@@ -529,53 +697,75 @@ export default function App() {
         ))}
       </div>
 
-      {showSidebar && <div className="fixed inset-0 bg-slate-900/50 z-[55] lg:hidden" onClick={() => setShowSidebar(false)} />}
+      {showSidebar && <div className={`fixed inset-0 bg-slate-900/50 z-[55] ${role === "teacher" ? "" : "lg:hidden"}`} onClick={() => setShowSidebar(false)} />}
 
-      <header className="bg-slate-900 text-white border-b border-slate-800 px-3 sm:px-6 py-3 flex items-center justify-between gap-2 shadow-md sticky top-0 z-50">
-        <div className="flex items-center gap-2 sm:gap-3">
-          <button onClick={() => setShowSidebar(true)} className="lg:hidden p-2 bg-slate-800 rounded-lg border border-slate-700"><Menu className="w-5 h-5" /></button>
-          <div>
-            <h1 className="font-extrabold text-base sm:text-lg leading-tight">Class<span className="text-orange-500">Brainstorm</span></h1>
-            <p className="hidden sm:block text-xs text-slate-400">Share ideas together</p>
+      <header className="bg-slate-900 text-white border-b border-slate-800 shadow-md sticky top-0 z-50">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <button onClick={() => setShowSidebar(true)} aria-label="Open menu" className={`${role === "teacher" ? "" : "lg:hidden"} p-2 bg-slate-800 hover:bg-slate-700 rounded-lg border border-slate-700`}><Menu className="w-5 h-5" /></button>
+            <div>
+              <h1 className="font-extrabold text-base sm:text-lg leading-tight">Class<span className="text-orange-500">Brainstorm</span></h1>
+              <p className="hidden sm:block text-xs text-slate-400">Share ideas together</p>
+            </div>
           </div>
-        </div>
-        <div className="flex items-center gap-2 sm:gap-4">
-          <span className="hidden sm:flex items-center gap-2 text-xs font-semibold px-3.5 py-1.5 rounded-xl border bg-slate-800 border-slate-700">
-            {role === "teacher" ? <><Shield className="w-4 h-4 text-emerald-400" /> Teacher View</> : <><Users className="w-4 h-4 text-indigo-300" /> Student View</>}
-          </span>
-          <div className="relative">
-            <button onClick={() => setShowNotifDropdown(!showNotifDropdown)} className="p-2 bg-slate-800 rounded-lg relative"><Bell className="w-4 h-4" /></button>
-            {showNotifDropdown && (
-              <div className="fixed left-2 right-2 top-14 sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80 bg-white text-slate-800 rounded-xl shadow-xl border z-50 max-h-60 overflow-y-auto divide-y">
-                {visibleNotifications.map((n) => <div key={n.id} className="p-2.5 text-xs">{n.text}</div>)}
-              </div>
+          <div className="flex items-center gap-2 sm:gap-3">
+            <span className="hidden sm:flex items-center gap-2 text-xs font-semibold px-3.5 py-1.5 rounded-xl border bg-slate-800 border-slate-700">
+              {role === "teacher" ? <><Shield className="w-4 h-4 text-emerald-400" /> Teacher View</> : <><Users className="w-4 h-4 text-indigo-300" /> Student View</>}
+            </span>
+            {role === "student" && (
+              <button type="button" onClick={openDiscussion} className={`p-2 rounded-lg border flex items-center gap-1 text-xs font-semibold ${studentView === "discussion" ? "bg-indigo-600 border-indigo-500" : "bg-slate-800 hover:bg-slate-700 border-slate-700"}`} title="Class Discussion">
+                <MessagesSquare className="w-4 h-4 text-indigo-300" />
+                <span className="hidden md:inline">Discussion</span>
+              </button>
             )}
+            <button type="button" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} className="p-2 bg-slate-800 hover:bg-slate-700 rounded-lg border border-slate-700" title="Toggle Light/Dark Mode">
+              {theme === "dark" ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4 text-indigo-300" />}
+            </button>
+            <div className="relative">
+              <button onClick={() => setShowNotifDropdown(!showNotifDropdown)} className="p-2 bg-slate-800 rounded-lg border border-slate-700 relative"><Bell className="w-4 h-4" /></button>
+              {showNotifDropdown && (
+                <div className="fixed left-2 right-2 top-14 sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50 max-h-60 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-700">
+                  {visibleNotifications.length === 0 && <div className="p-3 text-xs muted">No notifications yet</div>}
+                  {visibleNotifications.map((n) => <div key={n.id} className="p-2.5 text-xs">{n.text}</div>)}
+                </div>
+              )}
+            </div>
+            <button onClick={handleLogout} className="p-2 bg-slate-800 hover:bg-red-900/40 text-slate-300 hover:text-red-400 rounded-lg border border-slate-700"><LogOut className="w-4 h-4" /></button>
           </div>
-          <button onClick={handleLogout} className="p-2 bg-slate-800 hover:bg-red-900/40 text-slate-300 hover:text-red-400 rounded-lg border border-slate-700"><LogOut className="w-4 h-4" /></button>
         </div>
       </header>
 
       {announcements.length > 0 && (
-        <div className="bg-indigo-900 text-indigo-100 px-3 sm:px-6 py-2 border-b border-indigo-800 flex items-center gap-3 text-xs">
-          <Megaphone className="w-4 h-4 text-indigo-300 flex-shrink-0" />
-          <div className="flex-1 truncate"><span className="font-bold mr-2">[{announcements[0].title}]:</span><span>{announcements[0].content}</span></div>
+        <div className="bg-indigo-900 text-indigo-100 border-b border-indigo-800 text-xs">
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2 flex items-center gap-3">
+            <Megaphone className="w-4 h-4 text-indigo-300 flex-shrink-0" />
+            <div className="flex-1 truncate"><span className="font-bold mr-2">[{announcements[0].title}]:</span><span>{announcements[0].content}</span></div>
+          </div>
         </div>
       )}
 
       {role === "student" && currentStudent && <StudentDashboard {...sharedProps} />}
+      {role === "student" && !currentStudent && <div className="flex-1 flex items-center justify-center text-sm muted">Setting up your profile…</div>}
       {role === "teacher" && <TeacherDashboard {...sharedProps} />}
 
       {showTeacherModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl max-w-md w-full p-4 sm:p-6 shadow-xl border">
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-[70]">
+          <div className="card max-w-md w-full sm:p-6 shadow-xl">
             <h3 className="text-base font-bold mb-4">{editingProblem ? "Edit Problem" : "New Problem"}</h3>
             <form onSubmit={handleSaveProblem} className="space-y-3">
-              <input type="text" required placeholder="Problem Title" value={teacherProblemTitle} onChange={(e) => setTeacherProblemTitle(e.target.value)} className="w-full text-xs px-3 py-2 border rounded-lg" />
-              <textarea rows="3" placeholder="Description" value={teacherProblemDesc} onChange={(e) => setTeacherProblemDesc(e.target.value)} className="w-full text-xs px-3 py-2 border rounded-lg" />
-              <input type="datetime-local" value={teacherProblemDeadline} onChange={(e) => setTeacherProblemDeadline(e.target.value)} className="w-full text-xs px-3 py-2 border rounded-lg" />
+              <input type="text" required placeholder="Problem Title" value={teacherProblemTitle} onChange={(e) => setTeacherProblemTitle(e.target.value)} className="field w-full text-xs px-3 py-2" />
+              <textarea rows="3" placeholder="Description" value={teacherProblemDesc} onChange={(e) => setTeacherProblemDesc(e.target.value)} className="field w-full text-xs px-3 py-2" />
+              <div>
+                <label className="block text-[11px] font-bold mb-1">⏳ Expiry date &amp; time</label>
+                <div className="flex gap-2">
+                  <input type="datetime-local" value={teacherProblemDeadline} onChange={(e) => setTeacherProblemDeadline(e.target.value)} className="field flex-1 text-xs px-3 py-2" />
+                  {teacherProblemDeadline && <button type="button" onClick={() => setTeacherProblemDeadline("")} className="px-3 text-[11px] font-bold rounded-lg bg-slate-200 dark:bg-slate-700">Clear</button>}
+                </div>
+                <p className="text-[10px] muted mt-1">After this time students still see the problem but it shows “This problem has expired” and all student activity is disabled. Leave empty for no expiry.</p>
+              </div>
               <label className="flex items-center gap-2 text-xs font-bold"><input type="checkbox" checked={teacherProblemPeerVisible} onChange={(e) => setTeacherProblemPeerVisible(e.target.checked)} /> Students can see each other</label>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowTeacherModal(false)} className="px-4 py-2 bg-slate-100 rounded-lg text-xs font-semibold">Cancel</button>
+                <button type="button" onClick={() => setShowTeacherModal(false)} className="px-4 py-2 bg-slate-200 dark:bg-slate-700 rounded-lg text-xs font-semibold">Cancel</button>
                 <button type="submit" className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-semibold">Save</button>
               </div>
             </form>
@@ -584,22 +774,22 @@ export default function App() {
       )}
 
       {developIdea && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-4 sm:p-6 shadow-xl border">
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-[70]">
+          <div className="card max-w-lg w-full sm:p-6 shadow-xl">
             <h3 className="text-base font-bold mb-3 flex items-center gap-2"><Rocket className="w-4 h-4 text-indigo-600" /> Assign Task</h3>
             <form onSubmit={handleSaveDevelopment} className="space-y-3">
               <div className="flex flex-wrap gap-1.5">
-                {DEVELOPMENT_STAGES.map((s) => <button key={s.key} type="button" onClick={() => setDevStage(s.key)} className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border ${devStage === s.key ? "ring-2 ring-indigo-400 " + s.cls : "bg-white"}`}>{s.emoji} {s.label}</button>)}
+                {DEVELOPMENT_STAGES.map((s) => <button key={s.key} type="button" onClick={() => setDevStage(s.key)} className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border ${devStage === s.key ? "ring-2 ring-indigo-400 " + s.cls : "bg-white dark:bg-slate-800"}`}>{s.emoji} {s.label}</button>)}
               </div>
-              <select value={devGroupId} onChange={(e) => setDevGroupId(e.target.value)} className="w-full text-xs px-3 py-2 border rounded-lg bg-white">
+              <select value={devGroupId} onChange={(e) => setDevGroupId(e.target.value)} className="field w-full text-xs px-3 py-2">
                 <option value="">— No group / whole class —</option>
                 {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
               </select>
-              <textarea rows="3" value={devNote} onChange={(e) => setDevNote(e.target.value)} placeholder="Next step..." className="w-full text-xs px-3 py-2 border rounded-lg" />
-              <input type="datetime-local" value={devDeadline} onChange={(e) => setDevDeadline(e.target.value)} className="w-full text-xs px-3 py-2 border rounded-lg" />
+              <textarea rows="3" value={devNote} onChange={(e) => setDevNote(e.target.value)} placeholder="Next step..." className="field w-full text-xs px-3 py-2" />
+              <input type="datetime-local" value={devDeadline} onChange={(e) => setDevDeadline(e.target.value)} className="field w-full text-xs px-3 py-2" />
               <label className="flex items-center gap-2 text-xs font-bold"><input type="checkbox" checked={devVisibleToOthers} onChange={(e) => setDevVisibleToOthers(e.target.checked)} /> Visible to other students</label>
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setDevelopIdea(null)} className="px-4 py-2 bg-slate-100 rounded-lg text-xs font-semibold">Cancel</button>
+                <button type="button" onClick={() => setDevelopIdea(null)} className="px-4 py-2 bg-slate-200 dark:bg-slate-700 rounded-lg text-xs font-semibold">Cancel</button>
                 <button type="submit" className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-xs font-semibold">Assign Task</button>
               </div>
             </form>
@@ -608,10 +798,11 @@ export default function App() {
       )}
 
       {showAISummary && aiSummary && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-4 sm:p-6 shadow-2xl border max-h-[85vh] overflow-y-auto text-xs space-y-3">
-            <div className="flex justify-between items-center pb-2 border-b"><span className="font-bold text-purple-700 flex items-center gap-2"><Sparkles className="w-4 h-4" /> AI Summary</span><button onClick={() => setShowAISummary(false)}><X className="w-4 h-4" /></button></div>
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-[70]">
+          <div className="card max-w-2xl w-full sm:p-6 shadow-2xl max-h-[85vh] overflow-y-auto text-xs space-y-3">
+            <div className="flex justify-between items-center pb-2 border-b"><span className="font-bold text-purple-700 dark:text-purple-300 flex items-center gap-2"><Sparkles className="w-4 h-4" /> AI Summary</span><button onClick={() => setShowAISummary(false)}><X className="w-4 h-4" /></button></div>
             <p className="font-bold">{aiSummary.problemTitle} — {aiSummary.totalIdeas} ideas, {aiSummary.totalVotes} votes</p>
+            {aiSummary.topThemes.length === 0 && <p className="muted">Not enough ideas yet to find common themes.</p>}
             {aiSummary.topThemes.map((t) => <div key={t.tag} className="flex justify-between"><span>{t.tag}</span><span>{t.count} ({t.pct}%)</span></div>)}
           </div>
         </div>

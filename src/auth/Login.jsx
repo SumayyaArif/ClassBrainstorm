@@ -8,9 +8,11 @@ import {
     User,
     HelpCircle,
     AlertCircle,
-    Loader2
+    Loader2,
+    Sun,
+    Moon
 } from 'lucide-react';
-import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase/firebase';
 import { setItem } from '../firebase/db';
@@ -25,20 +27,13 @@ const CARD_THEMES = [
     { bg: 'bg-emerald-100/90', border: 'border-emerald-200/80', btnBg: 'bg-emerald-200/70', btnHover: 'hover:bg-emerald-300/80', btnText: 'text-emerald-900', fireColor: 'text-emerald-600', badgeText: 'text-emerald-900/80', borderSep: 'border-emerald-200/60' }
 ];
 
-const INITIAL_NOTES = [
-    { id: 1, text: "Compost bins near the tuck shop?", author: "Team Alpha", votes: 8, rotation: "-rotate-1", themeIdx: 0 },
-    { id: 2, text: "Reusable trays for the cafeteria 🥗", author: "Team Gamma", votes: 14, rotation: "rotate-2", themeIdx: 1 },
-    { id: 3, text: "Track how many trays we save weekly", author: "Team Beta", votes: 5, rotation: "rotate-1", themeIdx: 2 },
-    { id: 4, text: "Ask the canteen vendor first 🤝", author: "Peer Idea", votes: 11, rotation: "-rotate-2", themeIdx: 3 }
-];
-
 /* Email validation helpers */
 const GENERAL_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const STUDENT_EMAIL_REGEX = /^s\.[a-zA-Z0-9][a-zA-Z0-9._%+-]*@gmail\.com$/;
 
-export default function Login({ onLogin }) {
+export default function Login({ onLogin, theme, setTheme }) {
     const [authMode, setAuthMode] = useState('signin');
-    const [notes, setNotes] = useState(INITIAL_NOTES);
+    const [notes, setNotes] = useState([]);
     const [newNoteText, setNewNoteText] = useState('');
     const [toastMessage, setToastMessage] = useState(null);
     const [toastType, setToastType] = useState('info');
@@ -69,6 +64,19 @@ export default function Login({ onLogin }) {
         setNotes(prev => [...prev, { id: Date.now(), text: newNoteText.trim(), author: "You", votes: 1, rotation: randomRotation, themeIdx: randomTheme }]);
         setNewNoteText('');
         showToast("Idea posted to board!");
+    };
+
+    // real password reset through Firebase Auth
+    const handleForgot = async (e) => {
+        e.preventDefault();
+        const v = validateEmail(email);
+        if (!v.ok) return showToast("Type your email in the field above first, then tap Forgot?", 'error');
+        try {
+            await sendPasswordResetEmail(auth, v.email);
+            showToast(`Password reset link sent to ${v.email}`);
+        } catch (err) {
+            showToast(err.code === 'auth/user-not-found' ? "No account found with this email." : (err.message || "Could not send the reset email."), 'error');
+        }
     };
 
     /* Validate email — sirf ek teacher allowed + student Gmail pattern */
@@ -175,7 +183,7 @@ export default function Login({ onLogin }) {
     };
 
     return (
-        <div className="min-h-screen bg-slate-50 font-sans text-slate-800 flex flex-col justify-between selection:bg-orange-100 relative">
+        <div className="min-h-screen bg-slate-50 dark:bg-slate-950 font-sans text-slate-800 dark:text-slate-100 flex flex-col justify-between selection:bg-orange-100 relative">
             {toastMessage && (
                 <div className={`fixed top-5 right-5 text-xs font-semibold px-4 py-3 rounded-xl shadow-lg z-50 flex items-center gap-2 animate-bounce ${toastType === 'error' ? 'bg-red-600 text-white' : 'bg-slate-900 text-white'}`}>
                     {toastType === 'error' && <AlertCircle className="w-4 h-4" />}
@@ -184,30 +192,40 @@ export default function Login({ onLogin }) {
             )}
 
             {/* Header */}
-            <header className="w-full py-4 px-6 md:px-10 flex justify-between items-center z-30 bg-white border-b border-slate-200/80 shrink-0">
+            <header className="w-full py-4 px-6 md:px-10 flex justify-between items-center z-30 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 shrink-0">
                 <div className="flex items-center gap-2.5">
                     <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-orange-500 to-amber-400 flex items-center justify-center text-white shadow-sm">
                         <Lightbulb className="w-5 h-5 fill-white/20" />
                     </div>
-                    <span className="text-xl font-extrabold tracking-tight text-slate-900">
+                    <span className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
                         Class<span className="text-orange-600">Brainstorm</span>
                     </span>
                 </div>
-                <a href="#help" onClick={(e) => { e.preventDefault(); showToast("Support team notified!"); }} className="text-xs font-semibold text-slate-500 hover:text-orange-600 transition-colors flex items-center gap-1">
+                <div className="flex items-center gap-4">
+                    {setTheme && (
+                        <button type="button" onClick={() => setTheme(t => (t === 'dark' ? 'light' : 'dark'))} title="Toggle Light/Dark Mode" className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700">
+                            {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-indigo-600" />}
+                        </button>
+                    )}
+                    <a href={`mailto:${TEACHER_EMAIL}?subject=ClassBrainstorm%20help`} className="text-xs font-semibold text-slate-500 hover:text-orange-600 transition-colors flex items-center gap-1">
                     <HelpCircle className="w-3.5 h-3.5" /> <span>Help & Support</span>
                 </a>
+                </div>
             </header>
 
             <main className="flex-1 grid grid-cols-1 lg:grid-cols-12 w-full max-w-[1500px] mx-auto">
                 {/* Left Side: Idea Board */}
-                <section className="lg:col-span-7 p-6 sm:p-10 flex flex-col justify-center border-r border-slate-200/80 relative overflow-hidden bg-[radial-gradient(#cbd5e1_1.5px,transparent_1.5px)] [background-size:22px_22px]">
+                <section className="lg:col-span-7 p-6 sm:p-10 flex flex-col justify-center border-r border-slate-200/80 dark:border-slate-800 relative overflow-hidden bg-[radial-gradient(#cbd5e1_1.5px,transparent_1.5px)] dark:bg-[radial-gradient(#334155_1.5px,transparent_1.5px)] [background-size:22px_22px]">
                     <div className="max-w-xl mb-6">
-                        <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+                        <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight">
                             Every idea, <span className="text-orange-600 underline decoration-wavy decoration-orange-500 underline-offset-4">one shared board.</span>
                         </h1>
                     </div>
 
                     <div className="relative min-h-[340px] flex flex-col justify-center">
+                        {notes.length === 0 && (
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mb-2">No notes yet. Post a quick idea below. This preview board is not saved; real ideas live inside your class after you sign in.</p>
+                        )}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 relative z-10">
                             {notes.map((note) => {
                                 const theme = CARD_THEMES[note.themeIdx % CARD_THEMES.length];
@@ -225,8 +243,8 @@ export default function Login({ onLogin }) {
                             })}
                         </div>
 
-                        <form onSubmit={handleAddNote} className="mt-6 flex gap-2 items-center bg-white/90 backdrop-blur-sm p-1.5 rounded-xl border border-slate-200 shadow-sm max-w-md">
-                            <input type="text" value={newNoteText} onChange={(e) => setNewNoteText(e.target.value)} placeholder="Post a quick idea to the board..." className="bg-transparent border-none text-xs px-3 py-1.5 focus:outline-none w-full text-slate-700 placeholder-slate-400" />
+                        <form onSubmit={handleAddNote} className="mt-6 flex gap-2 items-center bg-white/90 dark:bg-slate-800/90 backdrop-blur-sm p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm max-w-md">
+                            <input type="text" value={newNoteText} onChange={(e) => setNewNoteText(e.target.value)} placeholder="Post a quick idea to the board..." className="bg-transparent border-none text-xs px-3 py-1.5 focus:outline-none w-full text-slate-700 dark:text-slate-100 placeholder-slate-400" />
                             <button type="submit" className="bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg transition-all flex items-center gap-1.5 shrink-0 shadow-sm active:scale-95">
                                 <Plus className="w-3.5 h-3.5" /> <span>Post Note</span>
                             </button>
@@ -235,18 +253,18 @@ export default function Login({ onLogin }) {
                 </section>
 
                 {/* Right Side: Authentication */}
-                <section className="lg:col-span-5 p-6 sm:p-10 flex flex-col justify-center bg-white">
+                <section className="lg:col-span-5 p-6 sm:p-10 flex flex-col justify-center bg-white dark:bg-slate-900">
                     <div className="w-full max-w-sm mx-auto space-y-6">
                         {/* Tab Switcher */}
-                        <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200/70 text-xs font-semibold">
-                            <button type="button" onClick={() => setAuthMode('signin')} className={`flex-1 py-2 rounded-lg transition-all text-center ${authMode === 'signin' ? 'text-slate-900 bg-white shadow-sm font-bold' : 'text-slate-500 hover:text-slate-900 font-semibold'}`}>Sign In</button>
-                            <button type="button" onClick={() => setAuthMode('signup')} className={`flex-1 py-2 rounded-lg transition-all text-center ${authMode === 'signup' ? 'text-slate-900 bg-white shadow-sm font-bold' : 'text-slate-500 hover:text-slate-900 font-semibold'}`}>Sign Up</button>
+                        <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200/70 dark:border-slate-700 text-xs font-semibold">
+                            <button type="button" onClick={() => setAuthMode('signin')} className={`flex-1 py-2 rounded-lg transition-all text-center ${authMode === 'signin' ? 'text-slate-900 dark:text-white bg-white dark:bg-slate-700 shadow-sm font-bold' : 'text-slate-500 hover:text-slate-900 dark:hover:text-white font-semibold'}`}>Sign In</button>
+                            <button type="button" onClick={() => setAuthMode('signup')} className={`flex-1 py-2 rounded-lg transition-all text-center ${authMode === 'signup' ? 'text-slate-900 dark:text-white bg-white dark:bg-slate-700 shadow-sm font-bold' : 'text-slate-500 hover:text-slate-900 dark:hover:text-white font-semibold'}`}>Sign Up</button>
                         </div>
 
                         <div>
-                            <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">{authMode === 'signin' ? 'Sign in to your board' : 'Create your account'}</h2>
+                            <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">{authMode === 'signin' ? 'Sign in to your board' : 'Create your account'}</h2>
                             <p className="text-xs text-slate-500 mt-1">
-                                Students use <code className="bg-slate-100 px-1 py-0.5 rounded font-mono text-orange-600">s.name@gmail.com</code>. Teacher uses <code className="bg-slate-100 px-1 py-0.5 rounded font-mono text-orange-600">t.teacher@gmail.com</code> only.
+                                Students use <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded font-mono text-orange-600">s.name@gmail.com</code>. Teacher uses <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded font-mono text-orange-600">t.teacher@gmail.com</code> only.
                             </p>
                         </div>
 
@@ -254,32 +272,32 @@ export default function Login({ onLogin }) {
                         <form onSubmit={handleSubmit} className="space-y-4">
                             {authMode === 'signup' && (
                                 <div>
-                                    <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">Full Name</label>
+                                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">Full Name</label>
                                     <div className="relative">
                                         <User className="w-4 h-4 absolute left-3.5 top-3 text-slate-400" />
-                                        <input type="text" required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Alex Rivera" className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-colors" />
+                                        <input type="text" required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Your full name" className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder-slate-500 text-sm focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-colors" />
                                     </div>
                                 </div>
                             )}
 
                             <div>
-                                <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">School or institutional email</label>
+                                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">School or institutional email</label>
                                 <div className="relative">
                                     <Mail className="w-4 h-4 absolute left-3.5 top-3 text-slate-400" />
-                                    <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="s.name@gmail.com or t.teacher@gmail.com" className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-colors" />
+                                    <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="s.name@gmail.com or t.teacher@gmail.com" className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder-slate-500 text-sm focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-colors" />
                                 </div>
                             </div>
 
                             <div>
                                 <div className="flex justify-between items-center mb-1">
-                                    <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider">Password</label>
+                                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Password</label>
                                     {authMode === 'signin' && (
-                                        <a href="#forgot" onClick={(e) => { e.preventDefault(); showToast("Password reset link sent!"); }} className="text-xs font-semibold text-orange-600 hover:underline">Forgot?</a>
+                                        <a href="#forgot" onClick={handleForgot} className="text-xs font-semibold text-orange-600 hover:underline">Forgot?</a>
                                     )}
                                 </div>
                                 <div className="relative">
                                     <Lock className="w-4 h-4 absolute left-3.5 top-3 text-slate-400" />
-                                    <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••••••" className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-colors" />
+                                    <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••••••" className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder-slate-500 text-sm focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-colors" />
                                 </div>
                             </div>
 
