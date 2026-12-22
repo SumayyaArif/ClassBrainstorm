@@ -31,8 +31,8 @@ const CARD_THEMES = [
 const GENERAL_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const STUDENT_EMAIL_REGEX = /^s\.[a-zA-Z0-9][a-zA-Z0-9._%+-]*@gmail\.com$/;
 
-export default function Login({ onLogin, theme, setTheme }) {
-    const [authMode, setAuthMode] = useState('signin');
+export default function Login({ onLogin, theme, setTheme, initialMode = 'signin' }) {
+    const [authMode, setAuthMode] = useState(initialMode);
     const [notes, setNotes] = useState([]);
     const [newNoteText, setNewNoteText] = useState('');
     const [toastMessage, setToastMessage] = useState(null);
@@ -193,14 +193,14 @@ export default function Login({ onLogin, theme, setTheme }) {
 
             {/* Header */}
             <header className="w-full py-4 px-6 md:px-10 flex justify-between items-center z-30 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 shrink-0">
-                <div className="flex items-center gap-2.5">
+                <a href="#" title="Back to home" className="flex items-center gap-2.5">
                     <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-orange-500 to-amber-400 flex items-center justify-center text-white shadow-sm">
                         <Lightbulb className="w-5 h-5 fill-white/20" />
                     </div>
                     <span className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
                         Class<span className="text-orange-600">Brainstorm</span>
                     </span>
-                </div>
+                </a>
                 <div className="flex items-center gap-4">
                     {setTheme && (
                         <button type="button" onClick={() => setTheme(t => (t === 'dark' ? 'light' : 'dark'))} title="Toggle Light/Dark Mode" className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700">

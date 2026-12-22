@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { Users, Shield, Bell, Megaphone, LogOut, CheckCircle2, X, Menu, Rocket, Sparkles, Sun, Moon, MessagesSquare } from "lucide-react";
 import Login from "./auth/Login";
+import LandingPage from "./landing/LandingPage";
+import FeedbackPage from "./landing/FeedbackWall";
 import { logoutFirebaseUser, subscribeAuthState } from "./auth/auth";
 import { subscribeCollection, addItem, updateItem, deleteItem, setItem } from "./firebase/db";
 import StudentDashboard from "./student/StudentDashboard";
@@ -170,6 +172,13 @@ export default function App() {
   const [newStudentReplyMap, setNewStudentReplyMap] = useState({});
   const [timeLeft, setTimeLeft] = useState("");
   const canvasRef = useRef(null);
+
+  const [hash, setHash] = useState(window.location.hash);
+  useEffect(() => {
+    const onHash = () => { setHash(window.location.hash); window.scrollTo(0, 0); };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
   const [showAISummary, setShowAISummary] = useState(false);
   const [aiSummary, setAiSummary] = useState(null);
@@ -409,6 +418,7 @@ export default function App() {
     await logoutFirebaseUser();
     setCurrentStudentId(""); setStudentCheckDone(false); setStudentsLoaded(false); setStudents([]);
     setCurrentUser(null);
+    window.location.hash = "";
   };
 
   // Class Discussion is a separate screen (tab) for students
@@ -638,8 +648,12 @@ export default function App() {
     showPopup("⬇️ Full Export Complete", `Downloaded "${filename}".`, "info");
   };
 
+  if (hash === "#feedback") return <FeedbackPage />; // QR page, login ke baghair
   if (!authReady) return <div className="app-shell min-h-screen flex items-center justify-center text-sm">Loading…</div>;
-  if (!currentUser) return <Login onLogin={handleLogin} theme={theme} setTheme={setTheme} />;
+  if (!currentUser) {
+    if (hash === "#login" || hash === "#signup") return <Login key={hash} initialMode={hash === "#signup" ? "signup" : "signin"} onLogin={handleLogin} theme={theme} setTheme={setTheme} />;
+    return <LandingPage theme={theme} setTheme={setTheme} />;
+  }
 
   const displayedIdeas = ideas.filter((i) => {
     if (i.problemId !== activeProblem?.id) return false;
