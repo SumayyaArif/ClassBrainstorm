@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
     Lightbulb,
     Flame,
@@ -33,7 +33,12 @@ const STUDENT_EMAIL_REGEX = /^s\.[a-zA-Z0-9][a-zA-Z0-9._%+-]*@gmail\.com$/;
 
 export default function Login({ onLogin, theme, setTheme, initialMode = 'signin' }) {
     const [authMode, setAuthMode] = useState(initialMode);
-    const [notes, setNotes] = useState([]);
+    const [notes, setNotes] = useState(() => {
+        try { return JSON.parse(localStorage.getItem('cb_preview_notes')) || []; } catch { return []; }
+    });
+    useEffect(() => {
+        try { localStorage.setItem('cb_preview_notes', JSON.stringify(notes)); } catch {}
+    }, [notes]);
     const [newNoteText, setNewNoteText] = useState('');
     const [toastMessage, setToastMessage] = useState(null);
     const [toastType, setToastType] = useState('info');
@@ -224,7 +229,7 @@ export default function Login({ onLogin, theme, setTheme, initialMode = 'signin'
 
                     <div className="relative min-h-[340px] flex flex-col justify-center">
                         {notes.length === 0 && (
-                            <p className="text-xs text-slate-500 dark:text-slate-400 mb-2">No notes yet. Post a quick idea below. This preview board is not saved; real ideas live inside your class after you sign in.</p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mb-2">No notes yet. Post a quick idea below. Notes here are saved only in this browser; class ideas live inside your class after you sign in.</p>
                         )}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 relative z-10">
                             {notes.map((note) => {
