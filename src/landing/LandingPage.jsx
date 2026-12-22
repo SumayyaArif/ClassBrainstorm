@@ -95,7 +95,26 @@ export default function LandingPage({ theme, setTheme }) {
         <FeedbackWall />
       </section>
 
-      <footer className="bg-slate-900 text-slate-300 text-sm text-center py-8">ClassBrainstorm. Share ideas together.</footer>
+      <footer className="bg-slate-900 text-slate-300 text-sm">
+        <div className="max-w-6xl mx-auto px-4 py-12 grid gap-8 sm:grid-cols-3">
+          <div>
+            <p className="text-base font-extrabold text-white">Class<span className="text-orange-500">Brainstorm</span></p>
+            <p className="mt-2">Share ideas together.</p>
+          </div>
+          <div className="flex flex-col items-start gap-2">
+            <h3 className="font-bold text-white">Explore</h3>
+            <button onClick={() => scrollTo("how")}>How it works</button>
+            <button onClick={() => scrollTo("feedback")}>Feedback</button>
+          </div>
+          <div className="flex flex-col items-start gap-2">
+            <h3 className="font-bold text-white">Account</h3>
+            <a href="#login">Log in</a>
+            <a href="#signup">Sign up</a>
+            <a href="mailto:t.teacher@gmail.com?subject=ClassBrainstorm%20help">Help and support</a>
+          </div>
+        </div>
+        <p className="border-t border-slate-700 text-center text-xs py-4">© {new Date().getFullYear()} ClassBrainstorm</p>
+      </footer>
     </div>
   );
 }
