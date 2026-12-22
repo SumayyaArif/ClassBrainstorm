@@ -113,7 +113,7 @@ export default function TeacherDashboard(p) {
               <div ref={p.canvasRef} className="relative dot-grid-bg rounded-xl border bg-slate-100/60 dark:bg-slate-950/60 overflow-auto p-4" style={{ height: 320 }}>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {p.displayedIdeas.map((idea) => (
-                    <div key={idea.id} className={`p-3 rounded-xl border shadow-sm ${idea.color}`}>
+                    <div key={idea.id} className={`idea-note p-3 rounded-xl border shadow-sm ${idea.color}`}>
                       <p className="text-xs font-bold border-b border-black/10 pb-1 mb-1">{idea.studentName} ({idea.groupName})</p>
                       <p className="text-xs">{idea.content}</p>
                     </div>
@@ -139,10 +139,11 @@ export default function TeacherDashboard(p) {
           <div className="card sm:p-6">
             <h3 className="font-bold text-sm mb-4 flex items-center gap-2"><Users className="w-4 h-4 text-indigo-600" /> Group Members <span className="text-[10px] font-bold text-indigo-700 dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-900/50 px-2 py-0.5 rounded-full ml-auto">{p.groups.length} group{p.groups.length === 1 ? "" : "s"}</span></h3>
             {p.groups.length === 0 && <p className="text-xs muted">No groups yet.</p>}
+            {p.groups.length > 0 && <button type="button" onClick={p.handleDeleteAllGroups} className="mb-3 bg-red-600 text-white text-xs font-semibold px-3 py-2 rounded-lg">Delete all groups</button>}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {p.groups.map((g) => (
                 <div key={g.id} className="subcard p-3">
-                  <div className="text-xs font-bold mb-2">{g.name}</div>
+                  <div className="flex justify-between gap-2 text-xs font-bold mb-2"><span>{g.name}</span><button type="button" onClick={() => p.handleDeleteGroup(g)} className="text-red-600">Delete</button></div>
                   {p.participationData.filter((s) => s.groupId === g.id).map((m) => (
                     <div key={m.id} className="flex justify-between text-xs py-0.5 gap-2">
                       <span className="truncate">{m.avatar} {m.name}</span>

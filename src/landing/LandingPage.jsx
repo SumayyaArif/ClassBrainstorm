@@ -25,15 +25,15 @@ export default function LandingPage({ theme, setTheme }) {
   return (
     <div className="app-shell min-h-screen">
       <header className="sticky top-0 z-20 bg-slate-900 text-white">
-        <nav className="max-w-6xl mx-auto px-4 py-3 flex items-center gap-4 text-sm font-bold">
+        <nav className="w-full px-4 py-3 flex items-center gap-4 text-sm font-bold">
           <span className="text-base font-extrabold mr-auto">Class<span className="text-orange-500">Brainstorm</span></span>
           <button onClick={() => scrollTo("how")} className="hidden md:block">How it works</button>
           <button onClick={() => scrollTo("feedback")} className="hidden md:block">Feedback</button>
-          <button onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} aria-label="Toggle theme">
-            {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
           <a href="#login">Log in</a>
           <a href="#signup" className="bg-orange-600 px-3 py-2 rounded-lg">Sign up</a>
+          <button onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} aria-label="Toggle theme" className="p-2 rounded-lg border border-slate-700 bg-slate-800">
+            {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
         </nav>
       </header>
 

@@ -12,12 +12,12 @@ export default function StudentDashboard(p) {
   const pendingIds = new Set((p.pendingMembers || []).map((m) => m.id));
   const inAnotherGroup = (s) => !!s.groupId && p.groups.some((g) => g.id === s.groupId);
   const groupNameOf = (s) => p.groups.find((g) => g.id === s.groupId)?.name;
-  const suggestions = memberQuery
-    ? p.students.filter((s) => s.id !== p.currentStudentId && !pendingIds.has(s.id) && (s.name || "").toLowerCase().includes(memberQuery)).slice(0, 6)
+  const findStudents = (q, skip) => q
+    ? p.registeredStudents.filter((s) => s.id !== p.currentStudentId && !skip(s) && (s.name || "").toLowerCase().includes(q)).slice(0, 6)
     : [];
+  const suggestions = findStudents(memberQuery, (s) => pendingIds.has(s.id));
 
-  const discussionCount = p.visibleProblemComments.length;
-  const tabBtn = (key, label, Icon, badge, color) => {
+  const tabBtn = (key, label, Icon, color) => {
     const active = p.studentView === key;
     return (
       <button
@@ -27,7 +27,6 @@ export default function StudentDashboard(p) {
         className={`pill ${active ? "pill-active" : ""} ${color} text-white px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5`}
       >
         <Icon className="w-4 h-4" /> {label}
-        {badge > 0 && <span className="rounded-full bg-white/90 text-slate-900 px-1.5 py-0.5 text-[10px] leading-none font-bold">{badge}</span>}
       </button>
     );
   };
@@ -38,10 +37,10 @@ export default function StudentDashboard(p) {
         <h2 className="text-lg font-bold mt-1">Hi {p.currentUser?.name || "Student"} — Your Workspace</h2>
       </div>
       <div className="flex flex-wrap items-center gap-2.5">
-        {tabBtn("board", "Ideas Board", StickyNote, 0, "bg-indigo-600 hover:bg-indigo-700")}
-        {tabBtn("groups", "Groups", Users, p.groups.length, "bg-teal-600 hover:bg-teal-700")}
-        {tabBtn("discussion", "Class Discussion", MessagesSquare, discussionCount, "bg-purple-600 hover:bg-purple-700")}
-        {tabBtn("tasks", "My Task", ClipboardList, myDevs.length, "bg-emerald-600 hover:bg-emerald-700")}
+        {tabBtn("board", "Ideas Board", StickyNote, "bg-indigo-600 hover:bg-indigo-700")}
+        {tabBtn("groups", "Groups", Users, "bg-teal-600 hover:bg-teal-700")}
+        {tabBtn("discussion", "Class Discussion", MessagesSquare, "bg-purple-600 hover:bg-purple-700")}
+        {tabBtn("tasks", "My Task", ClipboardList, "bg-emerald-600 hover:bg-emerald-700")}
       </div>
     </div>
   );
@@ -167,13 +166,19 @@ export default function StudentDashboard(p) {
                 {members.map((m) => (
                   <div key={m.id} className="flex justify-between bg-white dark:bg-slate-900 px-2 py-1 rounded border dark:border-slate-700 text-xs mb-1">
                     <span>{m.avatar} {m.name}</span>
-                    <button onClick={() => p.handleRemoveMemberFromGroup(g.id, m.id)} className="text-slate-400 hover:text-red-500"><Trash2 className="w-3.5 h-3.5" /></button>
+                    {m.userId === p.currentUser?.uid && <button title="Leave group" onClick={() => p.handleRemoveMemberFromGroup(g.id, m.id)} className="text-slate-400 hover:text-red-500"><Trash2 className="w-3.5 h-3.5" /></button>}
                   </div>
                 ))}
-                <form onSubmit={(e) => p.handleAddMemberToGroup(g.id, e)} className="flex gap-1.5 mt-1.5">
+                <form onSubmit={(e) => { e.preventDefault(); p.handleAddMemberToGroup(g.id); }} className="flex gap-1.5 mt-1.5">
                   <input type="text" placeholder="Add member by name..." value={p.groupMemberInputs[g.id] || ""} onChange={(e) => p.setGroupMemberInputs({ ...p.groupMemberInputs, [g.id]: e.target.value })} className="field flex-1 min-w-0 text-[11px] px-2 py-1" />
                   <button type="submit" className="bg-indigo-600 text-white px-2 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-0.5"><UserPlus className="w-3 h-3" /> Add</button>
                 </form>
+                {findStudents((p.groupMemberInputs[g.id] || "").trim().toLowerCase(), (s) => s.groupId === g.id).map((s) => (
+                  <button key={s.id} type="button" onClick={() => p.handleAddMemberToGroup(g.id, s)} className="w-full flex justify-between gap-2 px-2 py-1.5 text-[11px] text-left rounded hover:bg-indigo-50 dark:hover:bg-slate-700/60">
+                    <span className="truncate">{s.avatar} {s.name}</span>
+                    <span className="shrink-0 font-bold text-indigo-600">{inAnotherGroup(s) ? `In ${groupNameOf(s)}` : "+ Add"}</span>
+                  </button>
+                ))}
               </div>
             );
           })}

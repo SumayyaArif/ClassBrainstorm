@@ -9,11 +9,16 @@ import StudentDashboard from "./student/StudentDashboard";
 import TeacherDashboard from "./teacher/TeacherDashboard";
 import { textSimilarity, getSharedKeywords, buildAISummary, exportPdfReport, exportExcelWorkbook } from "./teacher/teacherExports";
 
+import { collection, doc, query, where, onSnapshot, getDocsFromServer, writeBatch, arrayUnion, arrayRemove } from "firebase/firestore";
+import { db } from "./firebase/firebase";
+
 const LS_USER = "cb_user";
 const LS_UI = "cb_ui";
-const lsGet = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
-const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
-const lsDel = (k) => { try { localStorage.removeItem(k); } catch {} };
+// theme hamesha yaad rahe; login aur screen sirf is tab tak
+const store = (k) => (k === "cb_theme" ? localStorage : sessionStorage);
+const lsGet = (k) => { try { return JSON.parse(store(k).getItem(k)); } catch { return null; } };
+const lsSet = (k, v) => { try { store(k).setItem(k, JSON.stringify(v)); } catch {} };
+const lsDel = (k) => { try { store(k).removeItem(k); } catch {} };
 const savedUI = () => lsGet(LS_UI) || {};
 
 const CANVAS_HEIGHT = 560;
@@ -249,7 +254,8 @@ export default function App() {
   useEffect(() => {
     if (!currentUser || !authReady) return;
     const unsubs = [
-      subscribeCollection("students", (d) => { setStudents(d); setStudentsLoaded(true); }), subscribeCollection("groups", setGroups),
+      subscribeCollection("students", (d) => { setStudents(d); setStudentsLoaded(true); }), // group.id hamesha asli Firestore document id ho (purane groups mein alag thi)
+      onSnapshot(collection(db, "groups"), (snap) => setGroups(snap.docs.map((d) => ({ ...d.data(), id: d.id })))),
       subscribeCollection("problems", setProblems), subscribeCollection("ideas", setIdeas),
       subscribeCollection("problemComments", setProblemComments), subscribeCollection("privateChats", setPrivateChats),
       subscribeCollection("announcements", setAnnouncements), subscribeCollection("notifications", setNotifications),
@@ -257,6 +263,44 @@ export default function App() {
     ];
     return () => unsubs.forEach((u) => u());
   }, [currentUser, authReady]);
+
+  /* signed-up accounts ("users"): sirf inhi ko group mein add kiya ja sakta hai */
+  const [accounts, setAccounts] = useState(null);
+  useEffect(() => {
+    if (!currentUser || !authReady) return;
+    return onSnapshot(
+      collection(db, "users"),
+      (snap) => setAccounts(snap.docs.map((d) => ({ uid: d.id, ...d.data() }))),
+      (err) => { console.warn("Could not read users:", err); setAccounts(null); }
+    );
+  }, [currentUser, authReady]);
+
+  const registeredStudents = useMemo(() => {
+    if (!accounts) return students.filter((s) => s.userId);
+    return accounts.filter((u) => u.role === "student").map((u) =>
+      students.find((s) => s.userId === u.uid) ||
+      { id: "s_" + u.uid.slice(0, 12), userId: u.uid, email: u.email || "", name: u.name || "Student", avatar: "🎓", isNew: true });
+  }, [accounts, students]);
+
+  /* purane groups (bina v: 2) sab delete; naye groups mein v: 2 hota hai */
+  useEffect(() => {
+    groups.filter((g) => g.v !== 2).forEach((g) =>
+      deleteItem("groups", g.id).catch((err) => console.warn("Old group delete failed:", err)));
+  }, [groups]);
+
+  /* jis group mein koi registered member na bache woh khud delete ho jata hai */
+  useEffect(() => {
+    if (!currentUser || !authReady || !studentsLoaded) return;
+    groups
+      .filter((g) => g.v === 2 && !rawStudents.some((s) => s.groupId === g.id && s.userId))
+      .forEach(async (g) => {
+        try {
+          // delete se pehle server se confirm, taake purane data par ghalat delete na ho
+          const snap = await getDocsFromServer(query(collection(db, "students"), where("groupId", "==", g.id)));
+          if (!snap.docs.some((d) => d.data().userId)) await deleteItem("groups", g.id);
+        } catch (err) { console.warn("Auto-delete of empty group failed:", err); }
+      });
+  }, [groups, rawStudents, studentsLoaded, currentUser, authReady]);
 
   /* find (or create) the student profile of the logged-in student */
   useEffect(() => {
@@ -436,12 +480,19 @@ export default function App() {
   const warnAlreadyInGroup = () => showPopup("Group Notice", "This member is already part of another group.", "info");
 
   const handlePickMember = (student) => {
-    const live = students.find((s) => s.id === student.id) || student;
+    const live = registeredStudents.find((s) => s.id === student.id);
+    if (!live) return;
     if (isInAnotherGroup(live)) { warnAlreadyInGroup(); return; }
     setPendingMembers((prev) => (prev.some((m) => m.id === live.id) ? prev : [...prev, { id: live.id, name: live.name, avatar: live.avatar }]));
     setMemberSearchQuery("");
   };
   const handleRemovePending = (id) => setPendingMembers((prev) => prev.filter((m) => m.id !== id));
+
+  // batch mein student ko group se jorna (naye account ka profile bhi yahin banta hai)
+  const joinGroup = (batch, m, groupId) => {
+    const { id, userId, email, name, avatar, isNew } = m;
+    batch.set(doc(db, "students", id), isNew ? { id, userId, email, name, avatar, groupId } : { groupId }, { merge: true });
+  };
 
   const handleCreateGroup = async (e) => {
     e.preventDefault();
@@ -457,14 +508,18 @@ export default function App() {
 
     try {
       const gid = "g_" + Date.now();
-      const memberIds = [currentStudentId, ...pendingMembers.map((m) => m.id)];
-      // setItem => Firestore document id === group.id
-      await setItem("groups", gid, { id: gid, name, members: memberIds });
-      for (const id of memberIds) await updateItem("students", id, { groupId: gid });
+      const picked = pendingMembers.map((m) => registeredStudents.find((s) => s.id === m.id)).filter(Boolean);
+      const memberIds = [currentStudentId, ...picked.map((m) => m.id)];
+      // group aur members ek saath save hote hain (ya sab, ya kuch nahi)
+      const batch = writeBatch(db);
+      batch.set(doc(db, "groups", gid), { id: gid, v: 2, name, members: memberIds, createdAt: new Date() });
+      joinGroup(batch, currentStudent, gid);
+      picked.forEach((m) => joinGroup(batch, m, gid));
+      await batch.commit();
 
       // leave the old group (best effort: old groups made by the previous code may not be updatable, that must not block creation)
       if (currentGroup) {
-        try { await updateItem("groups", currentGroup.id, { members: (currentGroup.members || []).filter((id) => id !== currentStudentId) }); }
+        try { await updateItem("groups", currentGroup.id, { members: arrayRemove(currentStudentId) }); }
         catch (err) { console.warn("Could not update old group:", err); }
       }
       setNewGroupName(""); setPendingMembers([]); setMemberSearchQuery("");
@@ -475,35 +530,63 @@ export default function App() {
     }
   };
 
-  const handleAddMemberToGroup = async (targetGroupId, e) => {
-    e?.preventDefault();
-    const query = (groupMemberInputs[targetGroupId] || "").trim().toLowerCase();
-    const targetGroup = groups.find((g) => g.id === targetGroupId);
-    if (!query || !targetGroup) return;
-
-    const exact = students.find((s) => (s.name || "").toLowerCase() === query);
-    const partial = students.filter((s) => (s.name || "").toLowerCase().includes(query));
-    const matched = exact || (partial.length === 1 ? partial[0] : null);
+  // member = suggestion par click; baghair member ke = likha hua naam (Enter / Add button)
+  const handleAddMemberToGroup = async (targetGroupId, member) => {
+    const typed = (groupMemberInputs[targetGroupId] || "").trim().toLowerCase();
+    let matched = member;
     if (!matched) {
-      showPopup("Group Notice", partial.length > 1 ? "More than one student matches. Please type the full name." : "No student found with this name.", "info");
-      return;
+      if (!typed) return;
+      const found = registeredStudents.filter((s) => (s.name || "").toLowerCase().includes(typed));
+      const exact = found.filter((s) => (s.name || "").toLowerCase() === typed);
+      matched = exact.length === 1 ? exact[0] : found.length === 1 ? found[0] : null;
+      if (!matched) {
+        showPopup("Group Notice", found.length ? "More than one student matches. Please pick from the list." : "No student account found with this name. Ask them to sign up first.", "info");
+        return;
+      }
     }
-    if (isInAnotherGroup(matched, targetGroupId)) { warnAlreadyInGroup(); return; }
-    const members = targetGroup.members || [];
-    if (members.includes(matched.id) || matched.groupId === targetGroupId) {
-      showPopup("Group Notice", "This member is already in this group.", "info");
-      return;
+    if (matched.groupId === targetGroupId) { showPopup("Group Notice", "This member is already in this group.", "info"); return; }
+    if (isInAnotherGroup(matched)) { warnAlreadyInGroup(); return; }
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, "groups", targetGroupId), { members: arrayUnion(matched.id) });
+      joinGroup(batch, matched, targetGroupId);
+      await batch.commit();
+      setGroupMemberInputs((prev) => ({ ...prev, [targetGroupId]: "" }));
+    } catch (err) {
+      console.error("Add member failed:", err);
+      showPopup("Member could not be added", err?.message || "Unknown error", "info");
     }
-    await updateItem("groups", targetGroupId, { members: [...members, matched.id] });
-    await updateItem("students", matched.id, { groupId: targetGroupId });
-    setGroupMemberInputs({ ...groupMemberInputs, [targetGroupId]: "" });
   };
 
   const handleRemoveMemberFromGroup = async (targetGroupId, studentId) => {
-    const targetGroup = groups.find((g) => g.id === targetGroupId);
-    if (!targetGroup) return;
-    await updateItem("groups", targetGroupId, { members: (targetGroup.members || []).filter((id) => id !== studentId) });
-    await updateItem("students", studentId, { groupId: "" });
+    // student sirf khud ko nikal sakta hai
+    if (rawStudents.find((s) => s.id === studentId)?.userId !== currentUser?.uid) return;
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, "groups", targetGroupId), { members: arrayRemove(studentId) });
+      batch.update(doc(db, "students", studentId), { groupId: "" });
+      await batch.commit(); // aakhri member tha to upar wala effect group delete kar dega
+    } catch (err) {
+      console.error("Remove member failed:", err);
+      showPopup("Member could not be removed", err?.message || "Unknown error", "info");
+    }
+  };
+
+  const removeGroup = async (groupId) => {
+    for (const s of rawStudents.filter((x) => x.groupId === groupId)) await updateItem("students", s.id, { groupId: "" });
+    await deleteItem("groups", groupId);
+  };
+  const groupDeleteFailed = (err) => {
+    console.error("Delete group failed:", err);
+    showPopup("Group could not be deleted", err?.message || "Unknown error", "info");
+  };
+  const handleDeleteGroup = async (g) => {
+    if (!confirm(`Delete group "${g.name}"?`)) return;
+    try { await removeGroup(g.id); } catch (err) { groupDeleteFailed(err); }
+  };
+  const handleDeleteAllGroups = async () => {
+    if (!confirm(`Delete ALL ${groups.length} groups? This cannot be undone.`)) return;
+    try { for (const g of groups) await removeGroup(g.id); } catch (err) { groupDeleteFailed(err); }
   };
 
   const handleSendPrivateChat = async (e) => {
@@ -668,7 +751,7 @@ export default function App() {
 
   const sharedProps = {
     showSidebar, setShowSidebar, leaderboardData, currentStudentId, developments, ideas, problems,
-    DEVELOPMENT_STAGES, groups, students, currentGroup, handleRemoveMemberFromGroup,
+    DEVELOPMENT_STAGES, groups, students, registeredStudents, currentGroup, handleRemoveMemberFromGroup, handleDeleteGroup, handleDeleteAllGroups,
     groupMemberInputs, setGroupMemberInputs, handleAddMemberToGroup, newGroupName, setNewGroupName,
     handleCreateGroup, pendingMembers, handlePickMember, handleRemovePending, privateChats, currentStudent, editing, setEditing, mentionNames,
     handleEditChat, handleDeleteChat, MentionText, MentionInput, InlineEdit, ActionBtns,

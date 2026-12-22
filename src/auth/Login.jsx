@@ -235,7 +235,7 @@ export default function Login({ onLogin, theme, setTheme, initialMode = 'signin'
                             {notes.map((note) => {
                                 const theme = CARD_THEMES[note.themeIdx % CARD_THEMES.length];
                                 return (
-                                    <div key={note.id} onClick={() => handleUpvote(note.id)} className={`${theme.bg} border ${theme.border} ${note.rotation} p-4 rounded-2xl flex flex-col justify-between h-36 cursor-pointer transition-all duration-200 ease-in-out hover:-translate-y-1 hover:scale-[1.02] hover:rotate-0 hover:shadow-lg hover:z-20 shadow-sm`}>
+                                    <div key={note.id} onClick={() => handleUpvote(note.id)} className={`idea-note ${theme.bg} border ${theme.border} ${note.rotation} p-4 rounded-2xl flex flex-col justify-between h-36 cursor-pointer transition-all duration-200 ease-in-out hover:-translate-y-1 hover:scale-[1.02] hover:rotate-0 hover:shadow-lg hover:z-20 shadow-sm`}>
                                         <p className="font-semibold text-slate-800 text-sm leading-snug">"{note.text}"</p>
                                         <div className={`flex items-center justify-between text-xs pt-2 border-t ${theme.borderSep}`}>
                                             <span className={`font-bold ${theme.badgeText}`}>{note.author}</span>

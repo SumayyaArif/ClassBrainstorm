@@ -171,30 +171,33 @@ html.dark #root {
 .dark .bg-white\/90 { background-color:rgba(30,41,59,.9); }
 .dark .bg-slate-200\/80 { background-color:rgba(15,23,42,.6); }
 .dark .bg-slate-100\/60 { background-color:rgba(2,6,23,.6); }
-.dark :is(.text-slate-900, .text-slate-800):not(.idea-note *) { color:#f1f5f9; }
-.dark .text-slate-700:not(.idea-note *) { color:#e2e8f0; }
-.dark .text-slate-600:not(.idea-note *) { color:#cbd5e1; }
+.dark :is(.text-slate-900, .text-slate-800):not(.idea-note, .idea-note *) { color:#f1f5f9; }
+.dark .text-slate-700:not(.idea-note, .idea-note *) { color:#e2e8f0; }
+.dark .text-slate-600:not(.idea-note, .idea-note *) { color:#cbd5e1; }
 .dark .bg-indigo-50 { background-color:rgba(99,102,241,.12); }
 .dark .bg-indigo-100 { background-color:rgba(99,102,241,.18); }
-.dark :is(.text-indigo-600, .text-indigo-700, .text-indigo-800, .text-indigo-900, .text-indigo-950):not(.idea-note *) { color:#a5b4fc; }
+.dark :is(.text-indigo-600, .text-indigo-700, .text-indigo-800, .text-indigo-900, .text-indigo-950):not(.idea-note, .idea-note *) { color:#a5b4fc; }
 .dark .bg-emerald-50 { background-color:rgba(16,185,129,.12); }
 .dark .bg-emerald-100 { background-color:rgba(16,185,129,.18); }
-.dark :is(.text-emerald-600, .text-emerald-700, .text-emerald-800, .text-emerald-900, .text-emerald-950):not(.idea-note *) { color:#6ee7b7; }
+.dark :is(.text-emerald-600, .text-emerald-700, .text-emerald-800, .text-emerald-900, .text-emerald-950):not(.idea-note, .idea-note *) { color:#6ee7b7; }
 .dark .bg-amber-50 { background-color:rgba(245,158,11,.12); }
 .dark .bg-amber-100 { background-color:rgba(245,158,11,.18); }
-.dark :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900, .text-amber-950):not(.idea-note *) { color:#fcd34d; }
+.dark :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900, .text-amber-950):not(.idea-note, .idea-note *) { color:#fcd34d; }
 .dark .bg-red-50 { background-color:rgba(239,68,68,.12); }
 .dark .bg-red-100 { background-color:rgba(239,68,68,.18); }
-.dark :is(.text-red-600, .text-red-700, .text-red-800, .text-red-900, .text-red-950):not(.idea-note *) { color:#fca5a5; }
+.dark :is(.text-red-600, .text-red-700, .text-red-800, .text-red-900, .text-red-950):not(.idea-note, .idea-note *) { color:#fca5a5; }
 .dark .bg-purple-50 { background-color:rgba(168,85,247,.12); }
 .dark .bg-purple-100 { background-color:rgba(168,85,247,.18); }
-.dark :is(.text-purple-600, .text-purple-700, .text-purple-800, .text-purple-900, .text-purple-950):not(.idea-note *) { color:#d8b4fe; }
+.dark :is(.text-purple-600, .text-purple-700, .text-purple-800, .text-purple-900, .text-purple-950):not(.idea-note, .idea-note *) { color:#d8b4fe; }
 .dark .bg-blue-50 { background-color:rgba(59,130,246,.12); }
 .dark .bg-blue-100 { background-color:rgba(59,130,246,.18); }
-.dark :is(.text-blue-600, .text-blue-700, .text-blue-800, .text-blue-900, .text-blue-950):not(.idea-note *) { color:#93c5fd; }
+.dark :is(.text-blue-600, .text-blue-700, .text-blue-800, .text-blue-900, .text-blue-950):not(.idea-note, .idea-note *) { color:#93c5fd; }
 .dark .bg-teal-50 { background-color:rgba(20,184,166,.12); }
 .dark .bg-teal-100 { background-color:rgba(20,184,166,.18); }
-.dark :is(.text-teal-600, .text-teal-700, .text-teal-800, .text-teal-900, .text-teal-950):not(.idea-note *) { color:#5eead4; }
+.dark :is(.text-teal-600, .text-teal-700, .text-teal-800, .text-teal-900, .text-teal-950):not(.idea-note, .idea-note *) { color:#5eead4; }
 .dark .bg-orange-50 { background-color:rgba(249,115,22,.12); }
 .dark .bg-orange-100 { background-color:rgba(249,115,22,.18); }
-.dark :is(.text-orange-600, .text-orange-700, .text-orange-800, .text-orange-900, .text-orange-950):not(.idea-note *) { color:#fdba74; }
+.dark :is(.text-orange-600, .text-orange-700, .text-orange-800, .text-orange-900, .text-orange-950):not(.idea-note, .idea-note *) { color:#fdba74; }
+
+/* dark mode: sticky notes are light, so their text stays dark */
+.dark .idea-note { color:#0f172a; }
